@@ -6,7 +6,7 @@
 
 ## 1. 通用约定
 
-- 地址前缀 `/api/v1`，字段用 camelCase；除文件上传外，请求和响应使用 JSON。
+- 地址前缀 `/api/v1`，字段用 camelCase；修改资料和文件上传使用 multipart/form-data，其余请求及所有响应使用 JSON。
 - ID 都是十进制字符串，校验为正的有符号 BIGINT；不暴露自增或雪花的生成细节。本轮不修改 ID 方案。
 - 时间使用 UTC ISO 8601，例如 `2026-10-17T08:00:00.000Z`；时长单位毫秒，文件大小单位字节。
 - 数量使用非负 JSON 整数，接口值必须在 JavaScript 安全整数范围内；禁止静默精度丢失。
@@ -86,12 +86,12 @@ Cookie属性、校验码获取方式和错误码见 [认证实现细节](auth-de
 | POST /auth/login | 游客+CSRF | {username, password} | {user: 本人资料, sessionExpiresAt, csrfToken}，同时设置 Cookie |
 | POST /auth/logout | 本人+CSRF | 无 | null，删除当前会话和 Cookie |
 | GET /me | 本人 | 无 | 本人资料 |
-| PATCH /me | 本人+CSRF | {nickname?, bio?, avatarFileId?} | 本人资料 |
+| PATCH /me | 本人+CSRF | multipart/form-data：nickname?、bio?、avatar?（图片文件）、resetAvatar?（布尔值） | 本人资料 |
 | GET /users/{userId} | 游客 | userId | 用户公开资料 |
 
 校验建议：username 规范化小写，4–32 位字母、数字、下划线；nickname 1–20 码点；bio 0–100 码点。密码建议至少 8 码点且 UTF-8 编码不超过 72 字节，超过直接拒绝，绝不截断后交给 BCrypt。账号重复为 409 `USERNAME_TAKEN`；登录统一返回 401 `INVALID_CREDENTIALS` 表示账号或密码错误，不区分账号是否存在。
 
-PATCH 至少有一个字段；nickname/bio 不接受 null。avatarFileId 不传表示不改，null 表示恢复默认，否则必须是本人上传、用途 AVATAR 且可关联的文件。再次提交当前头像 ID 视为无变化。登录名不允许通过此接口修改。
+修改资料一次提交，至少提供一项修改；未传字段不变，bio 可传空字符串清空。avatar 直接传图片，resetAvatar=true 表示恢复默认，两者不能同时使用。后端处理头像存储和文件关联，前端不传文件 ID；登录名不可修改。
 
 他人主页不返回 username、喜欢/收藏数量或对应列表权限。第一版只提供本人的关注/粉丝列表；公开主页可展示关注/粉丝数量，不新增查看他人关系列表入口。用户不存在返回 404；资料不开放任意字段修改。
 
@@ -126,9 +126,9 @@ caption 去除首尾空白后 1–300 码点。videoFileId 必须是本人就绪
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| POST /media/uploads | 本人+CSRF | multipart/form-data：purpose=VIDEO或AVATAR，file=单个文件 | 201，文件编号、类型、大小、媒体信息及过期时间 |
+| POST /media/uploads | 本人+CSRF | multipart/form-data：purpose=VIDEO，file=单个视频文件 | 201，文件编号、类型、大小、媒体信息及过期时间 |
 
-用途由枚举限定，不能传入桶名、对象路径、文件所有者、文件状态。服务端检查真实格式、尺寸、时长和编码，不能只信扩展名或请求 Content-Type。拒绝 SVG、可执行内容和损坏文件。
+此接口只上传视频，头像随 PATCH /me 提交。不能传入桶名、对象路径、文件所有者、文件状态。服务端检查真实格式、尺寸、时长和编码，不能只信扩展名或请求 Content-Type。拒绝 SVG、可执行内容和损坏文件。
 
 待确认默认值：视频 MP4、最大 100 MiB（104857600 字节）、最长 60000 毫秒；H.264 视频、可选 AAC 音轨，拒绝其他编码，不提供转码。头像 JPEG/PNG、最大 5 MiB、长宽分别不超过 4096 像素；解码时限制像素和内存。视频分辨率、码率和帧率上限在播放器与媒体检查工具确定后补齐，不承诺所有 MP4 都可播放。
 
@@ -207,7 +207,7 @@ RustFS 直接返回的错误不是上述 JSON。播放器加载失败先区分�
 | 登录 | GET csrf → POST login → 更新当前用户、重取需要个人状态的页面数据 |
 | 进入主页 | GET me 或 GET users/{id} → GET users/{id}/videos；喜欢/收藏只在本人选中标签时读取 |
 | 查看关注/粉丝 | GET me 获取数量 + 对应列表；切换标签重新获取/使用该标签游标 |
-| 修改头像资料 | 本地预览 → POST media/uploads(AVATAR) → PATCH me；保存成功后更新各处本人头像 |
+| 修改头像资料 | 本地预览 → PATCH me 一次提交资料和头像；保存成功后更新各处本人头像 |
 | 投稿 | 本地预览 → POST media/uploads(VIDEO) → POST videos → 跳转作品详情/本人作品 |
 | 点赞/关注 | 可乐观更新；同一资源同一操作一次只允许一个在途请求，失败回滚或重取状态 |
 | 会话过期 | 写请求收到401弹出登录，保留文本；不得登录后自动重发评论或重新上传文件 |
