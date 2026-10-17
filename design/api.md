@@ -75,26 +75,7 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 
 Cookie属性、校验码获取方式和错误码见 [认证实现细节](auth-details.md)，实现时再查阅。
 
-## 3. 页面返回对象
-
-以下为 data 内的对象结构。`?` 表示可空；除 PATCH 的请求字段外，返回对象字段应保持存在，缺值时返回 null。计数都是本次读取时的值，不承诺与其他请求组成全局快照。
-
-| 对象 | 字段 |
-|---|---|
-| ImageRef | url: string；expiresAt: UTC时间或null。默认头像/封面用站点静态资源，expiresAt=null；自定义图片用签名地址 |
-| UserSummary | id、nickname、avatar: ImageRef |
-| UserProfile | UserSummary 全部字段；bio: string；workCount、followingCount、followerCount: integer；viewer: {isSelf, following, followedBy} 或 null |
-| Me | UserProfile 全部字段；username、likedVideoCount、favoriteVideoCount。私有数量仅计仍可见作品 |
-| Video | id、caption、author: UserSummary、cover: ImageRef；durationMs、width、height: integer；likeCount、favoriteCount、commentCount；publishedAt；viewer: {liked, favorited, followingAuthor, canDelete} 或 null |
-| Comment | id、videoId、rootCommentId: ID或null；author: UserSummary；content、createdAt、likeCount、replyCount；replyTo: {commentId, author: UserSummary或null, deleted: boolean} 或 null；viewer: {liked, canDelete} 或 null |
-| RelationItem | user: UserSummary；following、followedBy: boolean；relatedAt: UTC时间 |
-| MediaUpload | fileId、purpose: VIDEO或AVATAR；contentType、sizeBytes；durationMs、width、height: integer或null；expiresAt: UTC时间 |
-
-Comment 的 replyCount 仅在一级评论表示正常回复数量，回复项固定为 0。目标回复被删除时，replyTo.deleted=true、author=null，不返回被删正文。游客 viewer=null，不等同于已登录但尚未点赞。
-
-Video 列表不包含播放 URL；即将播放时单独获取，避免给整页甚至全部作品签名。图片地址到期时重新读取所在页面数据；不开放任意 fileId 的公开签名接口。
-
-## 4. 用户与身份接口
+## 3. 用户与身份接口
 
 以下路径均省略 `/api/v1`。权限“本人”表示通过会话识别用户；“游客”允许未登录访问。
 
@@ -102,11 +83,11 @@ Video 列表不包含播放 URL；即将播放时单独获取，避免给整页�
 |---|---|---|---|
 | GET /auth/csrf | 游客 | 无 | {csrfToken: string} |
 | POST /auth/register | 游客+CSRF | {username, password, nickname} | 201，{userId}，注册后不自动登录 |
-| POST /auth/login | 游客+CSRF | {username, password} | {user: Me, sessionExpiresAt, csrfToken}，同时设置 Cookie |
+| POST /auth/login | 游客+CSRF | {username, password} | {user: 本人资料, sessionExpiresAt, csrfToken}，同时设置 Cookie |
 | POST /auth/logout | 本人+CSRF | 无 | null，删除当前会话和 Cookie |
-| GET /me | 本人 | 无 | Me |
-| PATCH /me | 本人+CSRF | {nickname?, bio?, avatarFileId?} | Me |
-| GET /users/{userId} | 游客 | userId | UserProfile |
+| GET /me | 本人 | 无 | 本人资料 |
+| PATCH /me | 本人+CSRF | {nickname?, bio?, avatarFileId?} | 本人资料 |
+| GET /users/{userId} | 游客 | userId | 用户公开资料 |
 
 校验建议：username 规范化小写，4–32 位字母、数字、下划线；nickname 1–20 码点；bio 0–100 码点。密码建议至少 8 码点且 UTF-8 编码不超过 72 字节，超过直接拒绝，绝不截断后交给 BCrypt。账号重复为 409 `USERNAME_TAKEN`；登录统一返回 401 `INVALID_CREDENTIALS` 表示账号或密码错误，不区分账号是否存在。
 
@@ -116,17 +97,17 @@ PATCH 至少有一个字段；nickname/bio 不接受 null。avatarFileId 不传�
 
 退出重试时若 Cookie 已缺失/会话已失效，返回 200 并清除本地 Cookie；该无身份分支不触碰其他会话。有效会话退出仍必须通过 CSRF 检查。Redis 不可用时返回 503，不能声称服务端会话已撤销。
 
-## 5. 视频浏览、作品和互动
+## 4. 视频浏览、作品和互动
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| GET /videos/feed | 游客 | cursor?, limit? | Page<Video>，按 publishedAt、id 倒序 |
-| GET /videos/{videoId} | 游客 | videoId | Video |
-| GET /users/{userId}/videos | 游客 | userId、cursor?、limit? | Page<Video>，仅已发布作品 |
-| GET /me/liked-videos | 本人 | cursor?、limit? | Page<Video>，按点赞时间倒序 |
-| GET /me/favorite-videos | 本人 | cursor?、limit? | Page<Video>，按收藏时间倒序 |
+| GET /videos/feed | 游客 | cursor?, limit? | 视频分页列表，按 publishedAt、id 倒序 |
+| GET /videos/{videoId} | 游客 | videoId | 作品信息 |
+| GET /users/{userId}/videos | 游客 | userId、cursor?、limit? | 视频分页列表，仅已发布作品 |
+| GET /me/liked-videos | 本人 | cursor?、limit? | 视频分页列表，按点赞时间倒序 |
+| GET /me/favorite-videos | 本人 | cursor?、limit? | 视频分页列表，按收藏时间倒序 |
 | GET /videos/{videoId}/playback | 游客 | videoId | {videoId, url, expiresAt, contentType, durationMs} |
-| POST /videos | 本人+CSRF | {videoFileId, caption} | 201，Video；相同作品重试返回 200 |
+| POST /videos | 本人+CSRF | {videoFileId, caption} | 201，作品信息；相同作品重试返回 200 |
 | DELETE /videos/{videoId} | 作者+CSRF | videoId | {videoId, deleted: true} |
 | PUT /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: true, likeCount} |
 | DELETE /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: false, likeCount} |
@@ -141,11 +122,11 @@ caption 去除首尾空白后 1–300 码点。videoFileId 必须是本人就绪
 
 投稿重试按 videoFileId 唯一关联处理：本人同文件、相同规范化文案且作品仍公开，返回原作品；文案不同或作品已删除返回 409 `MEDIA_ALREADY_PUBLISHED`。并发请求由文件锁与唯一约束兜底。已有作品检查先于“文件必须就绪”，否则成功重试会被已关联状态误拒绝。
 
-## 6. 上传文件
+## 5. 上传文件
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| POST /media/uploads | 本人+CSRF | multipart/form-data：purpose=VIDEO或AVATAR，file=单个文件 | 201，MediaUpload |
+| POST /media/uploads | 本人+CSRF | multipart/form-data：purpose=VIDEO或AVATAR，file=单个文件 | 201，文件编号、类型、大小、媒体信息及过期时间 |
 
 用途由枚举限定，不能传入桶名、对象路径、文件所有者、文件状态。服务端检查真实格式、尺寸、时长和编码，不能只信扩展名或请求 Content-Type。拒绝 SVG、可执行内容和损坏文件。
 
@@ -157,13 +138,13 @@ caption 去除首尾空白后 1–300 码点。videoFileId 必须是本人就绪
 
 该 POST 不保证重试幂等。超时可能已经产生文件，不能自动反复上传；用户主动重试可能生成第二份文件，未关联的那份按 expiresAt 清理。第一版不增加上传任务表、断点续传或查询进度接口。临时文件和处理耗时需设上限，上传读取不把整个文件放入 JVM 堆。
 
-## 7. 评论和回复
+## 6. 评论和回复
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| GET /videos/{videoId}/comments | 游客 | sort=hot或latest，默认hot；cursor?、limit? | Page<Comment>，仅一级评论 |
-| GET /comments/{commentId}/replies | 游客 | commentId 必须为一级评论；cursor?、limit? | Page<Comment>，回复按时间、ID正序 |
-| POST /videos/{videoId}/comments | 本人+CSRF | {content, replyToCommentId?} | 201，{comment: Comment, commentCount, rootReplyCount: integer或null} |
+| GET /videos/{videoId}/comments | 游客 | sort=hot或latest，默认hot；cursor?、limit? | 评论分页列表，仅一级评论 |
+| GET /comments/{commentId}/replies | 游客 | commentId 必须为一级评论；cursor?、limit? | 评论分页列表，回复按时间、ID正序 |
+| POST /videos/{videoId}/comments | 本人+CSRF | {content, replyToCommentId?} | 201，{comment: 评论信息, commentCount, rootReplyCount: integer或null} |
 | DELETE /comments/{commentId} | 作者+CSRF | commentId | {commentId, rootCommentId, deletedCount, commentCount} |
 | PUT /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | {commentId, liked: true, likeCount} |
 | DELETE /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | {commentId, liked: false, likeCount} |
@@ -176,12 +157,12 @@ content 去首尾空白后 1–300 码点。replyToCommentId 不传或为 null �
 
 发表评论是非幂等 POST：前端发送中禁用按钮，网络超时不自动重放，保留输入并提示“结果未确认，请刷新评论后再决定是否重发”。相同文本可以是合法的两条评论，不能靠内容去重。若后续要求可靠自动重试，再增加持久化请求标识；当前不声称 exactly-once。
 
-## 8. 关注和粉丝
+## 7. 关注和粉丝
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| GET /me/following | 本人 | cursor?、limit? | Page<RelationItem> |
-| GET /me/followers | 本人 | cursor?、limit? | Page<RelationItem> |
+| GET /me/following | 本人 | cursor?、limit? | 用户关系分页列表 |
+| GET /me/followers | 本人 | cursor?、limit? | 用户关系分页列表 |
 | PUT /me/following/{userId} | 本人+CSRF | 目标用户ID，无请求体 | RelationResult |
 | DELETE /me/following/{userId} | 本人+CSRF | 目标用户ID，无请求体 | RelationResult |
 | DELETE /me/followers/{userId} | 本人+CSRF | 要移除的粉丝ID，无请求体 | RelationResult |
@@ -194,7 +175,7 @@ A 移除 B 粉丝只删除 (B,A)，A 取消关注 B 只删除 (A,B)；重复操�
 
 操作完成后的数量可能受同时发生的其他关注影响，不保证多个请求读到完全相同值。前端使用服务端返回结果更新按钮和个人数量，不按点击次数盲目加减。
 
-## 9. 异常与前端行为
+## 8. 异常与前端行为
 
 | HTTP | code 示例 | 前端行为 |
 |---|---|---|
@@ -216,7 +197,7 @@ A 移除 B 粉丝只删除 (B,A)，A 取消关注 B 只删除 (A,B)；重复操�
 
 RustFS 直接返回的错误不是上述 JSON。播放器加载失败先区分本地离线、URL 过期和解码失败；URL 已到期或疑似签名失败时重新获取一次播放地址，同一失败不循环刷新。刷新仍失败则显示重试按钮；解码错误不反复获取新 URL。
 
-## 10. 页面调用顺序
+## 9. 页面调用顺序
 
 | 页面动作 | 调用顺序与本地行为 |
 |---|---|
@@ -231,7 +212,7 @@ RustFS 直接返回的错误不是上述 JSON。播放器加载失败先区分�
 | 点赞/关注 | 可乐观更新；同一资源同一操作一次只允许一个在途请求，失败回滚或重取状态 |
 | 会话过期 | 写请求收到401弹出登录，保留文本；不得登录后自动重发评论或重新上传文件 |
 
-## 11. 待审阅与验证
+## 10. 待审阅与验证
 
 已确认：Cookie 认证、逻辑外键、删除一级评论连同回复。仍需审阅：上传限制、会话7天和多端策略、密码规则、默认封面、单条回复删除行为、接口路径与字段。喜欢/收藏保持私有；不新增搜索、通知、私信或关注流。
 
