@@ -40,6 +40,17 @@
 
 ## 待讨论
 
+### 认证方案调整建议
+
+- 用户倾向 Sa-Token，理由是中文文档和较低学习成本；建议采用它替代此前提出的 Spring Security + Spring Session 组合。
+- 建议使用普通随机 Token + Redis 保存会话，不额外引入 JWT 插件。
+- Sa-Token 负责登录状态、会话过期、退出和登录检查；用户模块仍负责账号密码校验，业务模块仍负责作品归属、私有列表等数据权限检查。
+- 密码采用专门的密码哈希算法，例如 BCrypt；不直接使用 MD5 或普通 SHA256 存储密码。
+- Token 的传递和保存方式仍待确认；使用 Cookie 时需要明确 HttpOnly、SameSite、HTTPS 和 CSRF 防护，不认为换框架会自动完成这些工作。
+- 若采用 Redis 会话，Redis 故障时需要身份的操作应返回暂不可用，不能跳过鉴权。
+
+### 其他待定项
+
 1. 用户注册登录方式、登录状态管理及 Redis 使用范围。
 2. 业务模块边界的最终确认、前端技术栈。
 3. 文件检查方式、临时文件清理重试和短期播放地址失效后的处理细节。
@@ -47,6 +58,7 @@
 ## 选型核查来源（2026-10-17）
 
 - RustFS Docker 文档：https://docs.rustfs.com/en/installation/container/docker
+- Sa-Token 官方仓库（支持 Spring Boot 3、Java 17 及 Redis 集成）：https://github.com/dromara/Sa-Token
 - RustFS 功能及兼容性说明：https://github.com/rustfs/rustfs
 - MinIO 社区仓库已于 2026-04-25 归档，README 声明不再维护：https://github.com/minio/minio
 
