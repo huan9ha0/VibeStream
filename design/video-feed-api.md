@@ -47,11 +47,9 @@ HTTP 200。下面演示最后一批只剩1条，且当前用户已登录：
         "author": {
           "id": "10",
           "nickname": "小林",
-          "avatarUrl": "/images/default-avatar.png",
-          "avatarExpiresAt": null
+          "avatarUrl": "/images/default-avatar.png"
         },
         "coverUrl": "/images/default-cover.png",
-        "coverExpiresAt": null,
         "durationMs": 18000,
         "publishedAt": "2026-10-18T05:50:00.000Z",
         "playbackUrl": "http://localhost:9000/vibestream-media/example.mp4?X-Amz-Signature=example",
@@ -79,8 +77,7 @@ HTTP 200。下面演示最后一批只剩1条，且当前用户已登录：
 |---|---|
 | id、caption、publishedAt | 视频编号、文案、发布时间；所有ID均为字符串 |
 | author | 作者信息，点击头像或昵称后根据id进入主页 |
-| avatarUrl、coverUrl | 显示头像和封面；默认图片由站点提供 |
-| avatarExpiresAt、coverExpiresAt | 自定义图片签名地址的过期时间；默认图片为null |
+| avatarUrl、coverUrl | 显示头像和封面；默认图片由站点提供，临时地址失效时重新获取对应数据 |
 | durationMs | 视频时长，单位毫秒 |
 | playbackUrl、playbackExpiresAt | 播放地址及UTC过期时间，前端直接播放；地址有效期暂建议10分钟 |
 | likeCount、favoriteCount、commentCount | 三种互动数量，评论数包含回复 |
