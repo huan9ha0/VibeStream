@@ -2,15 +2,20 @@ package com.vibestream.user.exception;
 
 import com.vibestream.common.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.annotation.Order;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.UUID;
 
+@Slf4j
 @RestControllerAdvice
 @Order(0)
 public class UserExceptionHandler {
@@ -19,21 +24,48 @@ public class UserExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUsernameTaken(
             UsernameTakenException exception,
             HttpServletRequest request) {
+        return response(HttpStatus.CONFLICT, "USERNAME_TAKEN", "账号已被使用", request);
+    }
 
+    @ExceptionHandler(CsrfInvalidException.class)
+    public ResponseEntity<ApiResponse<Void>> handleCsrfInvalid(
+            CsrfInvalidException exception,
+            HttpServletRequest request) {
+        return response(HttpStatus.FORBIDDEN, "CSRF_INVALID", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInvalidRequest(
+            Exception exception,
+            HttpServletRequest request) {
+        return response(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "请求格式不正确", request);
+    }
+
+    @ExceptionHandler({RedisConnectionFailureException.class, RedisSystemException.class})
+    public ResponseEntity<ApiResponse<Void>> handleDataAccessFailure(
+            RuntimeException exception,
+            HttpServletRequest request) {
+        String requestId = ensureRequestId(request);
+        log.error("请求失败 requestId={} code=SERVICE_UNAVAILABLE", requestId, exception);
+        return response(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "服务暂时不可用，请稍后重试", request);
+    }
+
+    private ResponseEntity<ApiResponse<Void>> response(
+            HttpStatus status,
+            String code,
+            String message,
+            HttpServletRequest request) {
+        return ResponseEntity.status(status)
+                .cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(code, message, null, ensureRequestId(request)));
+    }
+
+    private String ensureRequestId(HttpServletRequest request) {
         String requestId = (String) request.getAttribute("requestId");
         if (requestId == null) {
             requestId = UUID.randomUUID().toString();
             request.setAttribute("requestId", requestId);
         }
-
-        ApiResponse<Void> body = new ApiResponse<>(
-                "USERNAME_TAKEN",
-                "账号已被使用",
-                null,
-                requestId
-        );
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .cacheControl(CacheControl.noStore())
-                .body(body);
+        return requestId;
     }
 }
