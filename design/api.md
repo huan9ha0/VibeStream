@@ -45,7 +45,7 @@
 
 ### 分页
 
-所有列表接受 `cursor?: string`、`limit?: integer`，默认 20，范围 1–50；推荐流默认 5、上限 10。超出范围返回 400，不静默截断。列表 data 统一为：
+推荐流每次固定最多5条，使用明文翻页参数，详见[推荐视频列表接口](video-feed-api.md)。以下是其他列表的待审阅分页草案，不适用于推荐流：接受 `cursor?: string`、`limit?: integer`，默认20、范围1–50，超出范围返回400。
 
 ```json
 {
@@ -103,7 +103,7 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| GET /videos/feed | 游客 | cursor?, limit? | 视频分页列表，按 publishedAt、id 倒序 |
+| GET /videos/feed | 游客 | lastPublishedAt?、lastId?，同时传或同时省略 | 固定最多5条，含播放地址和过期时间；[输入输出](video-feed-api.md) |
 | GET /videos/{videoId} | 游客 | videoId | 作品信息 |
 | GET /users/{userId}/videos | 游客 | userId、cursor?、limit? | 视频分页列表，仅已发布作品 |
 | GET /me/liked-videos | 本人 | cursor?、limit? | 视频分页列表，按点赞时间倒序 |
@@ -203,7 +203,7 @@ RustFS 直接返回的错误不是上述 JSON。播放器加载失败先区分�
 
 | 页面动作 | 调用顺序与本地行为 |
 |---|---|
-| 首次打开推荐 | GET feed → 为当前视频 GET playback；只预加载相邻少量视频，后续按 cursor 获取 |
+| 首次打开推荐 | GET feed 同时取得最多5条视频及播放地址；只预加载相邻少量视频，后续按响应next获取 |
 | 打开/排序评论 | GET comments；独立更新评论面板，保持播放器实例、src 和 currentTime |
 | 切换视频 | 暂停旧视频、取消旧面板请求；响应按 videoId 匹配，迟到响应不覆盖当前视频 |
 | 登录 | GET csrf → POST login → 更新当前用户、重取需要个人状态的页面数据 |
