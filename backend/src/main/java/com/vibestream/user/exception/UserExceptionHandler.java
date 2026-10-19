@@ -27,6 +27,13 @@ public class UserExceptionHandler {
         return response(HttpStatus.CONFLICT, "USERNAME_TAKEN", "账号已被使用", request);
     }
 
+    @ExceptionHandler(AccountDisabledException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAccountDisabled(
+            AccountDisabledException exception,
+            HttpServletRequest request) {
+        return response(HttpStatus.FORBIDDEN, "ACCOUNT_DISABLED", exception.getMessage(), request);
+    }
+
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ApiResponse<Void>> handleInvalidCredentials(
             InvalidCredentialsException exception,

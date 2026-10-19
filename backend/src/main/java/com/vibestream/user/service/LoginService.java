@@ -2,6 +2,7 @@ package com.vibestream.user.service;
 
 import com.vibestream.user.dto.LoginRequest;
 import com.vibestream.user.entity.AppUser;
+import com.vibestream.user.exception.AccountDisabledException;
 import com.vibestream.user.exception.InvalidCredentialsException;
 import com.vibestream.user.mapper.AppUserMapper;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,9 @@ public class LoginService {
         AppUser user = appUserMapper.findByUsername(username.toLowerCase(Locale.ROOT));
         if (user == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new InvalidCredentialsException();
+        }
+        if (!Integer.valueOf(0).equals(user.getStatus())) {
+            throw new AccountDisabledException();
         }
         return user;
     }
