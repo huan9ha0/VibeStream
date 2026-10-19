@@ -1,4 +1,4 @@
-package com.vibestream.user.exception;
+package com.vibestream.common.exception;
 
 public class CsrfInvalidException extends RuntimeException {
 

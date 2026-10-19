@@ -1,4 +1,4 @@
-package com.vibestream.user.service;
+package com.vibestream.common.security;
 
 import cn.dev33.satoken.stp.StpUtil;
 import org.springframework.stereotype.Service;

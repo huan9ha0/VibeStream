@@ -1,6 +1,6 @@
-package com.vibestream.user.service;
+package com.vibestream.common.security;
 
-import com.vibestream.user.exception.CsrfInvalidException;
+import com.vibestream.common.exception.CsrfInvalidException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;

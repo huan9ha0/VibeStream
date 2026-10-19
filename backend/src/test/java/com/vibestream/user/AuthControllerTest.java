@@ -1,14 +1,15 @@
 package com.vibestream.user;
 
+import com.vibestream.common.exception.CsrfInvalidException;
 import com.vibestream.common.exception.GlobalExceptionHandler;
+import com.vibestream.common.exception.SecurityExceptionHandler;
 import com.vibestream.user.dto.RegisterRequest;
 import com.vibestream.user.dto.RegisterResponse;
-import com.vibestream.user.exception.CsrfInvalidException;
 import com.vibestream.user.exception.UserExceptionHandler;
 import com.vibestream.user.exception.UsernameTakenException;
-import com.vibestream.user.service.AnonymousCsrfService;
+import com.vibestream.common.security.AnonymousCsrfService;
 import com.vibestream.user.service.RegistrationService;
-import com.vibestream.user.service.RequestOriginVerifier;
+import com.vibestream.common.security.RequestOriginVerifier;
 import com.vibestream.user.controller.AuthController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,7 @@ class AuthControllerTest {
         RequestOriginVerifier originVerifier = new RequestOriginVerifier("http://localhost:8080");
         AuthController controller = new AuthController(csrfService, registrationService, originVerifier, false);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
-                .setControllerAdvice(new UserExceptionHandler(), new GlobalExceptionHandler())
+                .setControllerAdvice(new SecurityExceptionHandler(), new UserExceptionHandler(), new GlobalExceptionHandler())
                 .build();
     }
 

@@ -1,6 +1,6 @@
-package com.vibestream.user.service;
+package com.vibestream.common.security;
 
-import com.vibestream.user.exception.CsrfInvalidException;
+import com.vibestream.common.exception.CsrfInvalidException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 

@@ -41,13 +41,6 @@ public class UserExceptionHandler {
         return response(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", exception.getMessage(), request);
     }
 
-    @ExceptionHandler(CsrfInvalidException.class)
-    public ResponseEntity<ApiResponse<Void>> handleCsrfInvalid(
-            CsrfInvalidException exception,
-            HttpServletRequest request) {
-        return response(HttpStatus.FORBIDDEN, "CSRF_INVALID", exception.getMessage(), request);
-    }
-
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleInvalidRequest(
             Exception exception,
