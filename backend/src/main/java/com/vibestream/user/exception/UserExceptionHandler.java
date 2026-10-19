@@ -27,6 +27,13 @@ public class UserExceptionHandler {
         return response(HttpStatus.CONFLICT, "USERNAME_TAKEN", "账号已被使用", request);
     }
 
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInvalidCredentials(
+            InvalidCredentialsException exception,
+            HttpServletRequest request) {
+        return response(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", exception.getMessage(), request);
+    }
+
     @ExceptionHandler(CsrfInvalidException.class)
     public ResponseEntity<ApiResponse<Void>> handleCsrfInvalid(
             CsrfInvalidException exception,
