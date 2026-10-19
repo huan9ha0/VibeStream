@@ -1,5 +1,6 @@
 package com.vibestream.user.service;
 
+import cn.dev33.satoken.stp.StpUtil;
 import com.vibestream.user.dto.LoginRequest;
 import com.vibestream.user.entity.AppUser;
 import com.vibestream.user.exception.AccountDisabledException;
@@ -21,6 +22,12 @@ public class LoginService {
 
     private final AppUserMapper appUserMapper;
     private final PasswordEncoder passwordEncoder;
+
+    public AppUser login(LoginRequest request) {
+        AppUser user = verifyCredentials(request);
+        StpUtil.login(user.getId());
+        return user;
+    }
 
     public AppUser verifyCredentials(LoginRequest request) {
         if (request == null) {
