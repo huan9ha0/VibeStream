@@ -5,6 +5,9 @@ import com.vibestream.common.exception.GlobalExceptionHandler;
 import com.vibestream.common.exception.SecurityExceptionHandler;
 import com.vibestream.user.dto.RegisterRequest;
 import com.vibestream.user.dto.RegisterResponse;
+import com.vibestream.user.service.LoginService;
+import org.mockito.MockedStatic;
+import cn.dev33.satoken.stp.StpUtil;
 import com.vibestream.user.exception.UserExceptionHandler;
 import com.vibestream.user.exception.UsernameTakenException;
 import com.vibestream.common.security.AnonymousCsrfService;
@@ -13,6 +16,7 @@ import com.vibestream.common.security.RequestOriginVerifier;
 import com.vibestream.common.security.SessionCsrfService;
 import com.vibestream.common.interceptor.SecurityInterceptor;
 import com.vibestream.user.controller.AuthController;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -38,20 +42,30 @@ class AuthControllerTest {
 
     private AnonymousCsrfService csrfService;
     private RegistrationService registrationService;
+    private LoginService loginService;
     private MockMvc mockMvc;
+    private MockedStatic<StpUtil> stpUtil;
 
     @BeforeEach
     void setUp() {
         csrfService = mock(AnonymousCsrfService.class);
         registrationService = mock(RegistrationService.class);
+        loginService = mock(LoginService.class);
+        stpUtil = org.mockito.Mockito.mockStatic(StpUtil.class);
+        stpUtil.when(StpUtil::isLogin).thenReturn(false);
         SessionCsrfService sessionCsrfService = mock(SessionCsrfService.class);
         RequestOriginVerifier originVerifier = new RequestOriginVerifier("http://localhost:8080");
-        AuthController controller = new AuthController(csrfService, registrationService, false);
+        AuthController controller = new AuthController(csrfService, registrationService, loginService, sessionCsrfService, false);
         SecurityInterceptor interceptor = new SecurityInterceptor(csrfService, sessionCsrfService, originVerifier);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .addInterceptors(interceptor)
                 .setControllerAdvice(new SecurityExceptionHandler(), new UserExceptionHandler(), new GlobalExceptionHandler())
                 .build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        stpUtil.close();
     }
 
     @Test

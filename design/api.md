@@ -83,9 +83,9 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| GET /auth/csrf | 游客 | 无 | {csrfToken: string} |
+| GET /auth/csrf | 游客或已登录用户 | 无 | {csrfToken: string}；游客使用匿名上下文，已登录用户复用当前会话的 CSRF 凭证 |
 | POST /auth/register | 游客+CSRF | {username, password, nickname} | 201，{userId}，注册后不自动登录 |
-| POST /auth/login | 游客+CSRF | {username, password} | {user: 本人资料, sessionExpiresAt, csrfToken}，同时设置 Cookie |
+| POST /auth/login | 游客+CSRF | {username, password} | {user: {id, nickname}, sessionExpiresAt, csrfToken}，同时设置 Cookie |
 | POST /auth/logout | 本人+CSRF | 无 | null，删除当前会话和 Cookie |
 | GET /me | 本人 | 无 | 本人资料 |
 | PATCH /me | 本人+CSRF | multipart/form-data：nickname?、bio?、avatar?（图片文件）、resetAvatar?（布尔值） | 本人资料 |

@@ -3,10 +3,15 @@ package com.vibestream.user.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.vibestream.common.ApiResponse;
 import com.vibestream.common.exception.InvalidArgumentException;
+import cn.dev33.satoken.stp.StpUtil;
 import com.vibestream.user.dto.CsrfResponse;
+import com.vibestream.user.dto.LoginRequest;
+import com.vibestream.user.dto.LoginResponse;
 import com.vibestream.user.dto.RegisterRequest;
 import com.vibestream.user.dto.RegisterResponse;
 import com.vibestream.common.security.AnonymousCsrfService;
+import com.vibestream.common.security.SessionCsrfService;
+import com.vibestream.user.service.LoginService;
 import com.vibestream.user.service.RegistrationService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -35,14 +40,20 @@ public class AuthController {
 
     private final AnonymousCsrfService anonymousCsrfService;
     private final RegistrationService registrationService;
+    private final LoginService loginService;
+    private final SessionCsrfService sessionCsrfService;
     private final boolean cookieSecure;
 
     public AuthController(
             AnonymousCsrfService anonymousCsrfService,
             RegistrationService registrationService,
+            LoginService loginService,
+            SessionCsrfService sessionCsrfService,
             @Value("${app.security.cookie-secure:false}") boolean cookieSecure) {
         this.anonymousCsrfService = anonymousCsrfService;
         this.registrationService = registrationService;
+        this.loginService = loginService;
+        this.sessionCsrfService = sessionCsrfService;
         this.cookieSecure = cookieSecure;
     }
 
@@ -52,6 +63,12 @@ public class AuthController {
             HttpServletRequest request,
             HttpServletResponse response) {
         String requestId = ensureRequestId(request);
+        if (StpUtil.isLogin()) {
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .body(new ApiResponse<>("OK", "成功", new CsrfResponse(sessionCsrfService.currentToken()), requestId));
+        }
+
         AnonymousCsrfService.CsrfContext csrfContext = anonymousCsrfService.issue(contextId);
 
         if (!csrfContext.contextId().equals(contextId)) {
@@ -81,6 +98,23 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
                 .body(new ApiResponse<>("OK", "注册成功", result, requestId));
+    }
+
+    @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<LoginResponse>> login(
+            @RequestBody JsonNode body,
+            HttpServletRequest request) {
+        String requestId = ensureRequestId(request);
+        if (body == null || !body.isObject() || body.size() != 2) {
+            throw new InvalidArgumentException("请求格式不正确");
+        }
+        LoginRequest loginRequest = new LoginRequest();
+        loginRequest.setUsername(requiredText(body, "username"));
+        loginRequest.setPassword(requiredText(body, "password"));
+        LoginResponse result = loginService.login(loginRequest);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>("OK", "登录成功", result, requestId));
     }
 
     private RegisterRequest parseRegisterRequest(JsonNode body) {
