@@ -1,5 +1,6 @@
 package com.vibestream.common.exception;
 
+import cn.dev33.satoken.exception.NotLoginException;
 import com.vibestream.common.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.annotation.Order;
@@ -14,6 +15,27 @@ import java.util.UUID;
 @RestControllerAdvice
 @Order(-1)
 public class SecurityExceptionHandler {
+
+    @ExceptionHandler(NotLoginException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotLogin(
+            NotLoginException exception,
+            HttpServletRequest request) {
+        String requestId = (String) request.getAttribute("requestId");
+        if (requestId == null) {
+            requestId = UUID.randomUUID().toString();
+            request.setAttribute("requestId", requestId);
+        }
+        boolean expired = NotLoginException.TOKEN_TIMEOUT.equals(exception.getType());
+        ApiResponse<Void> body = new ApiResponse<>(
+                expired ? "SESSION_EXPIRED" : "LOGIN_REQUIRED",
+                expired ? "登录已过期，请重新登录" : "请先登录",
+                null,
+                requestId
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .cacheControl(CacheControl.noStore())
+                .body(body);
+    }
 
     @ExceptionHandler(CsrfInvalidException.class)
     public ResponseEntity<ApiResponse<Void>> handleCsrfInvalid(

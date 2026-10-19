@@ -10,6 +10,8 @@ import com.vibestream.user.exception.UsernameTakenException;
 import com.vibestream.common.security.AnonymousCsrfService;
 import com.vibestream.user.service.RegistrationService;
 import com.vibestream.common.security.RequestOriginVerifier;
+import com.vibestream.common.security.SessionCsrfService;
+import com.vibestream.common.interceptor.SecurityInterceptor;
 import com.vibestream.user.controller.AuthController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,9 +44,12 @@ class AuthControllerTest {
     void setUp() {
         csrfService = mock(AnonymousCsrfService.class);
         registrationService = mock(RegistrationService.class);
+        SessionCsrfService sessionCsrfService = mock(SessionCsrfService.class);
         RequestOriginVerifier originVerifier = new RequestOriginVerifier("http://localhost:8080");
-        AuthController controller = new AuthController(csrfService, registrationService, originVerifier, false);
+        AuthController controller = new AuthController(csrfService, registrationService, false);
+        SecurityInterceptor interceptor = new SecurityInterceptor(csrfService, sessionCsrfService, originVerifier);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .addInterceptors(interceptor)
                 .setControllerAdvice(new SecurityExceptionHandler(), new UserExceptionHandler(), new GlobalExceptionHandler())
                 .build();
     }
@@ -143,6 +148,8 @@ class AuthControllerTest {
     void malformedJsonReturnsSafeBadRequest() throws Exception {
         mockMvc.perform(post("/api/v1/auth/register")
                         .header("Origin", "http://localhost:8080")
+                        .cookie(new jakarta.servlet.http.Cookie("vibestream_csrf_context", token()))
+                        .header("X-CSRF-Token", token())
                         .contentType("application/json")
                         .content("{\"password\":"))
                 .andExpect(status().isBadRequest())

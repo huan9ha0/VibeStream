@@ -8,7 +8,6 @@ import com.vibestream.user.dto.RegisterRequest;
 import com.vibestream.user.dto.RegisterResponse;
 import com.vibestream.common.security.AnonymousCsrfService;
 import com.vibestream.user.service.RegistrationService;
-import com.vibestream.common.security.RequestOriginVerifier;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,7 +21,6 @@ import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -37,17 +35,14 @@ public class AuthController {
 
     private final AnonymousCsrfService anonymousCsrfService;
     private final RegistrationService registrationService;
-    private final RequestOriginVerifier requestOriginVerifier;
     private final boolean cookieSecure;
 
     public AuthController(
             AnonymousCsrfService anonymousCsrfService,
             RegistrationService registrationService,
-            RequestOriginVerifier requestOriginVerifier,
             @Value("${app.security.cookie-secure:false}") boolean cookieSecure) {
         this.anonymousCsrfService = anonymousCsrfService;
         this.registrationService = registrationService;
-        this.requestOriginVerifier = requestOriginVerifier;
         this.cookieSecure = cookieSecure;
     }
 
@@ -77,13 +72,9 @@ public class AuthController {
 
     @PostMapping(value = "/register", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<RegisterResponse>> register(
-            @CookieValue(name = CSRF_COOKIE, required = false) String contextId,
-            @RequestHeader(name = "X-CSRF-Token", required = false) String csrfToken,
             @RequestBody JsonNode body,
             HttpServletRequest request) {
         ensureRequestId(request);
-        requestOriginVerifier.verify(request);
-        anonymousCsrfService.verify(contextId, csrfToken);
         RegisterRequest registerRequest = parseRegisterRequest(body);
         RegisterResponse result = registrationService.register(registerRequest);
         String requestId = ensureRequestId(request);
