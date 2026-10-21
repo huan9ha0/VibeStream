@@ -10,6 +10,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -39,6 +40,15 @@ public class UserExceptionHandler {
             InvalidCredentialsException exception,
             HttpServletRequest request) {
         return response(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponse<Void>> handleValidation(
+            MethodArgumentNotValidException exception,
+            HttpServletRequest request) {
+        var error = exception.getBindingResult().getFieldError();
+        String message = error == null ? "请求参数不正确" : error.getDefaultMessage();
+        return response(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", message, request);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

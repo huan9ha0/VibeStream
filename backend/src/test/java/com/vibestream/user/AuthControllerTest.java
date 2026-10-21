@@ -19,6 +19,8 @@ import com.vibestream.user.controller.AuthController;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -201,6 +203,56 @@ class AuthControllerTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
                 .andExpect(header().doesNotExist("Set-Cookie"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{}",
+            "[]",
+            "null",
+            "{\"username\":\"alice_1\",\"password\":\"password123\"}",
+            "{\"username\":12345,\"password\":\"password123\",\"nickname\":\"Alice\"}",
+            "{\"username\":\"alice_1\",\"password\":12345678,\"nickname\":\"Alice\"}",
+            "{\"username\":\"alice_1\",\"password\":\"password123\",\"nickname\":true}",
+            "{\"username\":\"alice_1\",\"password\":\" \" ,\"nickname\":\"Alice\"}"
+    })
+    void invalidRegisterBodyNeverReachesService(String body) throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .header("Origin", "http://localhost:8080")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        verify(registrationService, never()).register(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{}", "[]", "null",
+            "{\"username\":\"alice_1\"}",
+            "{\"username\":\"alice_1\",\"password\":null}",
+            "{\"username\":\"alice_1\",\"password\":\" \"}",
+            "{\"username\":12345,\"password\":\"password123\"}",
+            "{\"username\":\"alice_1\",\"password\":12345678}",
+            "{\"username\":\"alice_1\",\"password\":\"password123\",\"status\":0}"
+    })
+    void invalidLoginBodyNeverReachesService(String body) throws Exception {
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .header("Origin", "http://localhost:8080")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        verify(loginService, never()).login(any());
+    }
+
+    @Test
+    void validLoginBodyBindsToRequestDto() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .header("Origin", "http://localhost:8080")
+                        .contentType("application/json")
+                        .content("{\"username\":\"alice_1\",\"password\":\"password123\"}"))
+                .andExpect(status().isOk());
+        verify(loginService).login(org.mockito.ArgumentMatchers.argThat(request ->
+                request.getUsername().equals("alice_1") && request.getPassword().equals("password123")));
     }
 
     private String token() {

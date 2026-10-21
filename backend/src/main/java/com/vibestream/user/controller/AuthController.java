@@ -1,8 +1,6 @@
 package com.vibestream.user.controller;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.vibestream.common.ApiResponse;
-import com.vibestream.common.exception.InvalidArgumentException;
 import cn.dev33.satoken.stp.StpUtil;
 import com.vibestream.user.dto.CsrfResponse;
 import com.vibestream.user.dto.LoginRequest;
@@ -13,6 +11,7 @@ import com.vibestream.common.security.AnonymousCsrfService;
 import com.vibestream.common.security.SessionCsrfService;
 import com.vibestream.user.service.LoginService;
 import com.vibestream.user.service.RegistrationService;
+import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,7 +28,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Iterator;
 import java.util.UUID;
 
 @RestController
@@ -89,10 +87,8 @@ public class AuthController {
 
     @PostMapping(value = "/register", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<RegisterResponse>> register(
-            @RequestBody JsonNode body,
+            @Valid @RequestBody RegisterRequest registerRequest,
             HttpServletRequest request) {
-        ensureRequestId(request);
-        RegisterRequest registerRequest = parseRegisterRequest(body);
         RegisterResponse result = registrationService.register(registerRequest);
         String requestId = ensureRequestId(request);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -102,46 +98,13 @@ public class AuthController {
 
     @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<LoginResponse>> login(
-            @RequestBody JsonNode body,
+            @Valid @RequestBody LoginRequest loginRequest,
             HttpServletRequest request) {
         String requestId = ensureRequestId(request);
-        if (body == null || !body.isObject() || body.size() != 2) {
-            throw new InvalidArgumentException("请求格式不正确");
-        }
-        LoginRequest loginRequest = new LoginRequest();
-        loginRequest.setUsername(requiredText(body, "username"));
-        loginRequest.setPassword(requiredText(body, "password"));
         LoginResponse result = loginService.login(loginRequest);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(new ApiResponse<>("OK", "登录成功", result, requestId));
-    }
-
-    private RegisterRequest parseRegisterRequest(JsonNode body) {
-        if (body == null || !body.isObject()) {
-            throw new InvalidArgumentException("请求格式不正确");
-        }
-        Iterator<String> names = body.fieldNames();
-        while (names.hasNext()) {
-            String name = names.next();
-            if (!name.equals("username") && !name.equals("password") && !name.equals("nickname")) {
-                throw new InvalidArgumentException("请求包含不支持的字段");
-            }
-        }
-
-        RegisterRequest request = new RegisterRequest();
-        request.setUsername(requiredText(body, "username"));
-        request.setPassword(requiredText(body, "password"));
-        request.setNickname(requiredText(body, "nickname"));
-        return request;
-    }
-
-    private String requiredText(JsonNode body, String name) {
-        JsonNode value = body.get(name);
-        if (value == null || !value.isTextual()) {
-            throw new InvalidArgumentException("请求字段格式不正确");
-        }
-        return value.textValue();
     }
 
     private String ensureRequestId(HttpServletRequest request) {
