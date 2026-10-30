@@ -1,0 +1,4 @@
+interface:
+  display_name: "代码链路导读"
+  short_description: "把真实源码链路转为图解文档，说明方法、组件用法、异常流向和设计取舍"
+  default_prompt: "请使用 $code-to-doc，把指定项目的核心链路整理成不读源码也能理解的 Markdown 流程文档。"
