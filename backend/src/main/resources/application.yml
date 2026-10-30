@@ -1,6 +1,86 @@
 spring:
   application:
     name: vibestream-backend
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        "[enable.idempotence]": true
+        "[max.block.ms]": 1000
+        "[request.timeout.ms]": 5000
+        "[delivery.timeout.ms]": 10000
+        "[linger.ms]": 5
+        "[spring.json.add.type.headers]": false
+    consumer:
+      group-id: vibestream-video-like-writer-v1
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 100
+      properties:
+        "[max.poll.interval.ms]": 300000
+        "[default.api.timeout.ms]": 10000
+        "[spring.json.value.default.type]": com.vibestream.video.mq.VideoLikeCommand
+        "[spring.json.use.type.headers]": false
+        "[spring.json.trusted.packages]": com.vibestream.video.mq
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
 
+    listener:
+      type: batch
+      ack-mode: manual_immediate
+      concurrency: 4
+      auto-startup: true
+
+  mvc:
+    async:
+      request-timeout: 15s
+
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3307/vibestream?connectTimeout=3000&socketTimeout=10000
+    username: vibestream
+    password: ${MYSQL_PASSWORD}
+    hikari:
+      connection-timeout: 5000
+      validation-timeout: 2000
+
+  data:
+    redis:
+      host: localhost
+      port: 6380
+      password: ${REDIS_PASSWORD}
+      database: 0
+      connect-timeout: 2s
+      timeout: 2s
+mybatis-plus:
+  configuration:
+    default-statement-timeout: 10
+storage:
+  endpoint: http://localhost:9000
+  region: us-east-1
+  access-key: ${RUSTFS_ACCESS_KEY}
+  secret-key: ${RUSTFS_SECRET_KEY}
+sa-token:
+  token-name: vibestream_session
+  timeout: 604800
+  active-timeout: -1
+  auto-renew: false
+
+  is-concurrent: true
+  is-share: false
+
+  is-read-cookie: true
+  is-read-header: false
+  is-read-body: false
+  is-write-header: false
+  is-log: false
+
+  cookie:
+    http-only: true
+    same-site: Lax
+    path: /api
+    secure: ${app.security.cookie-secure:false}
 server:
   port: 8080
