@@ -25,8 +25,8 @@ public interface CommentWriteMapper {
         """)
     Author findActiveAuthor(@Param("userId") long userId);
 
-    @Select("SELECT comment_count FROM video WHERE id = #{videoId} AND status = 0 FOR UPDATE")
-    Long lockPublishedCount(@Param("videoId") long videoId);
+    @Select("SELECT id FROM video WHERE id = #{videoId} AND status = 0 FOR UPDATE")
+    Long lockPublishedVideo(@Param("videoId") long videoId);
 
     @Getter
     @RequiredArgsConstructor

@@ -2,7 +2,6 @@ package com.vibestream.comment.controller;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vibestream.comment.dto.PublishedComment;
 import com.vibestream.comment.dto.CommentPage;
 import com.vibestream.comment.service.CommentPublishService;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -25,7 +24,7 @@ import com.vibestream.comment.service.CommentLikeService;
 @RequiredArgsConstructor
 @RequestMapping("/api/v1")
 public class CommentController {
-    private static final Set<String> PARAMETERS = Set.of("sort", "limit", "cursor");
+    private static final Set<String> PARAMETERS = Set.of("sort", "limit", "cursor", "includeCommentCount");
     private final CommentListService service;
     private final CommentPublishService publisher;
     private final CommentLikeService likes;
@@ -33,7 +32,8 @@ public class CommentController {
     @GetMapping("/videos/{videoId}/comments")
     public ResponseEntity<ApiResponse<CommentPage>> list(@PathVariable long videoId,
             @RequestParam(required = false) String sort, @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) String cursor, HttpServletRequest request) {
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "false") boolean includeCommentCount, HttpServletRequest request) {
         for (var parameter : request.getParameterMap().entrySet()) {
             String key = parameter.getKey();
             if (!PARAMETERS.contains(key) || parameter.getValue().length != 1
@@ -41,13 +41,13 @@ public class CommentController {
                 throw new InvalidArgumentException("查询参数无效");
             }
         }
-        var page = service.list(videoId, sort == null ? "hot" : sort, limit == null ? 20 : limit, cursor);
+        var page = service.list(videoId, sort == null ? "hot" : sort, limit == null ? 20 : limit, cursor, includeCommentCount);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ApiResponse<>(
                 "OK", "成功", page, (String) request.getAttribute("requestId")));
     }
 
     @PostMapping("/videos/{videoId}/comments")
-    public ResponseEntity<ApiResponse<PublishedComment>> publish(@PathVariable long videoId,
+    public ResponseEntity<ApiResponse<CommentPage.Item>> publish(@PathVariable long videoId,
             @RequestBody JsonNode body, HttpServletRequest request) {
         if (body == null || !body.isObject() || body.size() != 1 || !body.path("content").isTextual()) {
             throw new InvalidArgumentException("请求只接受字符串字段 content");
@@ -68,8 +68,9 @@ public class CommentController {
     }
 
     @RequestMapping(value = "/comments/{id}/like", method = {RequestMethod.PUT, RequestMethod.DELETE})
-    public ResponseEntity<ApiResponse<CommentLikeService.Result>> like(@PathVariable long id, HttpServletRequest request) {
-        return ok(likes.change(StpUtil.getLoginIdAsLong(), id, "PUT".equals(request.getMethod())), request);
+    public ResponseEntity<Void> like(@PathVariable long id, HttpServletRequest request) {
+        likes.change(StpUtil.getLoginIdAsLong(), id, "PUT".equals(request.getMethod()));
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     private <T> ResponseEntity<ApiResponse<T>> ok(T data, HttpServletRequest request) {

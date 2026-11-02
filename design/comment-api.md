@@ -12,6 +12,8 @@
 | `limit` | 默认 20，范围 1–50。 |
 | `cursor` | 第一页省略。点“加载更多”时，原样传回上次的 `nextCursor`；换视频或换排序，从第一页开始。 |
 
+手动刷新第一页时附带 `includeCommentCount=true`，响应额外包含 `commentCount`。普通打开、排序和翻页均省略这个字段。
+
 最后一页只剩一条评论时：
 
 ```json
@@ -24,12 +26,11 @@
     "likeCount": 12,
     "replyCount": 2
   }],
-  "hasMore": false,
   "nextCursor": null
 }
 ```
 
-只列正常的一级评论。`replyCount` 是该条下面仍可见的回复数；点头像用 `author.id` 打开主页。视频存在但没有评论时返回空 `items`；还有下一页时，`hasMore=true` 并返回非空 `nextCursor`。
+只列正常的一级评论。`replyCount` 是该条下面仍可见的回复数；点头像用 `author.id` 打开主页。视频存在但没有评论时返回空 `items`；还有下一页时，返回非空 `nextCursor`。
 
 打开、排序、翻页都只更新评论面板，保持播放器实例、播放地址和进度。切换视频或排序后，丢弃旧请求的迟到响应。热度会变化，跨页按评论 ID 去重，刷新时重新取排名。
 
@@ -47,20 +48,16 @@
 
 ```json
 {
-  "comment": {
-    "id": "82",
-    "content": "这段拍得好",
-    "createdAt": "2026-11-02T06:01:00.000Z",
-    "author": {"id":"3","nickname":"小林","avatarUrl":"/images/default-avatar.png"},
-    "likeCount": 0,
-    "replyCount": 0
-  },
-  "commentCount": 9,
-  "rootReplyCount": null
+  "id": "82",
+  "content": "这段拍得好",
+  "createdAt": "2026-11-02T06:01:00.000Z",
+  "author": {"id":"3","nickname":"小林","avatarUrl":"/images/default-avatar.png"},
+  "likeCount": 0,
+  "replyCount": 0
 }
 ```
 
-`comment` 与列表项同形，可以直接展示。`commentCount` 更新视频旁的评论数字，包含一级评论和回复；`rootReplyCount` 发表一级评论时为空，供以后发表回复时更新根评论上的数字。
+`data` 就是新评论，结构与列表项相同。发表成功后页面把已有评论总数加一；失败时保持原值。手动刷新才用服务端最新总数校准。
 
 | 页面状态 | 收到结果后怎么做 |
 |---|---|
@@ -78,7 +75,7 @@
 | 发布超时或连接断开 | 保留草稿，提示“发送结果未确认，可刷新评论查看”。不自动重发，同样的正文可能是两条合法评论。 |
 
 - **缓存**：以后可缓存公共热评第一页。读取前检查视频可见性；缓存正文和头像文件引用，响应时生成头像地址，删除评论后失效相关缓存。
-- **评论点赞**：登录后调用 `GET /api/v1/comments/viewer-states?commentIds=81,82`，每次 1–50 个编号，返回可见评论的 `items: [{commentId, liked}]`。点赞/取消分别为 `PUT/DELETE /api/v1/comments/{id}/like`，需要 CSRF；成功返回 `{commentId, liked, likeCount}`，重复请求不重复计数。
+- **评论点赞**：登录后调用 `GET /api/v1/comments/viewer-states?commentIds=81,82`，每次 1–50 个编号，返回可见评论的 `items: [{commentId, liked}]`。点赞/取消分别为 `PUT/DELETE /api/v1/comments/{id}/like`，需要 CSRF；成功返回 HTTP 204（无响应体），页面在当前点赞数上增减，重复请求不重复计数。
 - **二级回复**：以后点“展开回复”再请求 `GET /api/v1/comments/{id}/replies`。发表仍走本页 POST，新增 `replyToCommentId`，由服务端推导所属一级评论。一级评论删除时连同回复一起删除。
 
 页面在内存中按视频和排序复用最近 6 个视频的评论页（含空列表、翻页与滚动位置），同视频共用个人状态。再次展开不请求已加载的数据；手动刷新重取当前排序，登录身份变化清除私人状态，发表评论或点赞成功同步更新本地缓存。

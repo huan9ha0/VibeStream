@@ -25,12 +25,12 @@ public interface CommentLikeMapper {
     Long lockVisibleVideo(long id);
 
     @Select("""
-        SELECT c.like_count FROM comment c WHERE c.id=#{id} AND c.video_id=#{videoId} AND c.status=0
+        SELECT c.id FROM comment c WHERE c.id=#{id} AND c.video_id=#{videoId} AND c.status=0
           AND (c.root_comment_id IS NULL OR EXISTS
               (SELECT 1 FROM comment r WHERE r.id=c.root_comment_id AND r.video_id=c.video_id AND r.status=0))
         FOR UPDATE
         """)
-    Long lockCount(@Param("id") long id, @Param("videoId") long videoId);
+    Long lockVisibleComment(@Param("id") long id, @Param("videoId") long videoId);
 
     @Select("SELECT COUNT(*) FROM comment_like WHERE user_id=#{userId} AND comment_id=#{id}")
     boolean liked(@Param("userId") long userId, @Param("id") long id);

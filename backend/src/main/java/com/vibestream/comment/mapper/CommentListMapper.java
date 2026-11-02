@@ -9,6 +9,9 @@ import java.util.List;
 
 @Mapper
 public interface CommentListMapper {
+    @Select("SELECT comment_count FROM video WHERE id = #{videoId} AND status = 0")
+    Long publishedVideoCount(@Param("videoId") long videoId);
+
     record Row(long id, String content, LocalDateTime createdAt, long authorId,
                String nickname, String bucket, String objectKey, long likeCount, long replyCount) {}
 

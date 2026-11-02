@@ -144,12 +144,12 @@ caption 去除首尾空白后 1–300 码点。videoFileId 必须是本人就绪
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| GET /videos/{videoId}/comments | 游客 | sort=hot或latest，默认hot；cursor?、limit? | 评论分页列表，仅一级评论 |
+| GET /videos/{videoId}/comments | 游客 | sort=hot或latest；cursor?、limit?、includeCommentCount? | 一级评论分页，见[评论面板契约](comment-api.md) |
 | GET /comments/{commentId}/replies | 游客 | commentId 必须为一级评论；cursor?、limit? | 评论分页列表，回复按时间、ID正序 |
-| POST /videos/{videoId}/comments | 本人+CSRF | {content, replyToCommentId?} | 201，{comment: 评论信息, commentCount, rootReplyCount: integer或null} |
+| POST /videos/{videoId}/comments | 本人+CSRF | {content, replyToCommentId?} | 201，新发表的评论 |
 | DELETE /comments/{commentId} | 作者+CSRF | commentId | {commentId, rootCommentId, deletedCount, commentCount} |
-| PUT /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | {commentId, liked: true, likeCount} |
-| DELETE /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | {commentId, liked: false, likeCount} |
+| PUT /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | 204，无响应体 |
+| DELETE /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | 204，无响应体 |
 
 content 去首尾空白后 1–300 码点。replyToCommentId 不传或为 null 是一级评论，否则表示回复。rootCommentId 由服务端根据目标推导，不让前端同时提供两套可能冲突的父关系。目标必须正常、属于路径指定视频，其根评论也必须正常；不符合返回 404 `COMMENT_NOT_FOUND`。
 

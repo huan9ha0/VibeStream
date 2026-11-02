@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const api = '/api/v1';
 async function request(path, options = {}) {
   const res = await fetch(api + path, {credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...options});
+  if (res.status === 204) return;
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.message || '请求失败，请稍后重试'), {status: res.status, code: body.code});
   return body.data;
@@ -95,6 +96,7 @@ document.addEventListener('keydown', event => {
 
 // 只在当前页面记住最近 6 个视频。点赞状态由同一视频的两种排序共用。
 const panels = new Map();
+const refreshingCounts = new Set();
 function panelFor(id) {
   const panel = panels.get(id) || {id, sorts:new Map(), states:new Map()};
   panels.delete(id); panels.set(id, panel);
@@ -119,13 +121,14 @@ function resetComments(refresh = false) {
   const v = active();
   if (!v) return;
   if (view) view.scroll = scrollBox.scrollTop;
+  if (refresh && (sending.has(v.id) || refreshingCounts.has(v.id))) return;
   const panel = panelFor(v.id);
   if (refresh) {
     for (const [id, state] of panel.states) if (!state.writing) panel.states.delete(id);
   }
   if (refresh || !panel.sorts.has(sort)) {
     panel.sorts.set(sort, {id:v.id, panel, sort, rows:new Map(), cursor:null, busy:false, loaded:false,
-      error:null, retry:false, pinned:null, scroll:0});
+      error:null, retry:false, pinned:null, scroll:0, needsCount:refresh});
   }
   view = panel.sorts.get(sort);
   for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', String(sort === b.dataset.sort));
@@ -143,13 +146,23 @@ function renderPanel(target) {
 }
 $('more').onclick = () => { if (view) readPage(view); };
 async function readPage(target) {
-  if (target.busy) return;
+  if (target.busy || (target.needsCount && (sending.has(target.id) || refreshingCounts.has(target.id)))) return;
   target.busy = true; target.error = null; target.retry = false; renderPanel(target);
   const q = new URLSearchParams({sort:target.sort});
   if (target.cursor) q.set('cursor', target.cursor);
+  const withCount = target.needsCount && !target.cursor;
+  if (withCount) {
+    q.set('includeCommentCount', 'true'); refreshingCounts.add(target.id); composer();
+  }
   try {
     const data = await request(pathFor(target.id) + '?' + q);
     if (target.panel.sorts.get(target.sort) !== target) return;
+    if (withCount) {
+      const video = videos.find(item => item.id === target.id);
+      video.commentCount = data.commentCount;
+      if (active() === video) counts();
+      target.needsCount = false;
+    }
     data.items.forEach(row => target.rows.set(row.id, row));
     if (target.pinned && target.rows.has(target.pinned.id)) target.pinned = null;
     target.cursor = data.nextCursor; target.loaded = true;
@@ -160,7 +173,10 @@ async function readPage(target) {
     if (err.status === 404 && target.panel.sorts.get(target.sort) === target) {
       target.panel.sorts.clear(); target.rows.clear(); target.pinned = null; target.cursor = null;
     }
-  } finally { target.busy = false; renderPanel(target); }
+  } finally {
+    if (withCount) refreshingCounts.delete(target.id);
+    target.busy = false; renderPanel(target); composer();
+  }
 }
 async function syncLikes(target) {
   if (!user) return;
@@ -248,7 +264,8 @@ function renderRows() {
 }
 function composer() {
   const id = active()?.id;
-  $('send').disabled = sending.has(id) || !$('content').value.trim();
+  $('refresh').disabled = sending.has(id) || refreshingCounts.has(id);
+  $('send').disabled = $('refresh').disabled || !$('content').value.trim();
   $('send-status').textContent = notices.get(id) || '';
   $('send').textContent = sending.has(id) ? '发送中…' : '发送';
 }
@@ -256,7 +273,7 @@ $('content').oninput = () => { if (active()) drafts.set(active().id, $('content'
 $('composer').onsubmit = async event => {
   event.preventDefault();
   const v = active(), draft = $('content').value, text = draft.trim();
-  if (!v || !text || sending.has(v.id)) return;
+  if (!v || !text || sending.has(v.id) || refreshingCounts.has(v.id)) return;
   if ([...text].length > 300) { notices.set(v.id,'最多可以输入 300 个字符'); composer(); return; }
   if (user === null) { showLogin(); return; }
   sending.add(v.id); notices.delete(v.id); composer();
@@ -264,16 +281,16 @@ $('composer').onsubmit = async event => {
   try {
     csrf ??= (await request('/auth/csrf')).csrfToken;
     posted = true;
-    const data = await request(pathFor(v.id), postOptions({content:text}, csrf));
-    v.commentCount = data.commentCount;
+    const comment = await request(pathFor(v.id), postOptions({content:text}, csrf));
+    v.commentCount += 1;
     if (drafts.get(v.id) === draft) drafts.delete(v.id);
     const panel = panels.get(v.id);
     if (panel) {
       for (const cached of panel.sorts.values()) {
-        if (cached.sort === 'latest') cached.rows = new Map([[data.comment.id,data.comment], ...cached.rows]);
-        else if (!cached.rows.has(data.comment.id)) cached.pinned = data.comment;
+        if (cached.sort === 'latest') cached.rows = new Map([[comment.id,comment], ...cached.rows]);
+        else if (!cached.rows.has(comment.id)) cached.pinned = comment;
       }
-      if (user) panel.states.set(data.comment.id,{liked:false});
+      if (user) panel.states.set(comment.id,{liked:false});
     }
     if (active() === v) {
       counts();
