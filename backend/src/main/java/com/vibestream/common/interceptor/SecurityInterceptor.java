@@ -59,7 +59,8 @@ public class SecurityInterceptor implements HandlerInterceptor {
 
     private boolean isPublicRead(String method, String path) {
         return ("GET".equals(method) || "HEAD".equals(method))
-                && ("/api/v1/videos/feed".equals(path) || "/api/v1/auth/csrf".equals(path));
+                && ("/api/v1/videos/feed".equals(path) || "/api/v1/auth/csrf".equals(path)
+                    || "/api/v1/videos/{videoId}/comments".equals(path));
     }
 
     private boolean isAnonymousWrite(String method, String path) {
