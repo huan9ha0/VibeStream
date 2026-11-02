@@ -20,6 +20,10 @@ public class CommentException extends RuntimeException {
         return new CommentException(HttpStatus.NOT_FOUND, "VIDEO_NOT_FOUND", "视频不存在或不可见");
     }
 
+    static CommentException commentNotFound() {
+        return new CommentException(HttpStatus.NOT_FOUND, "COMMENT_NOT_FOUND", "评论不存在或不可见");
+    }
+
     static CommentException accountDisabled() {
         return new CommentException(HttpStatus.FORBIDDEN, "ACCOUNT_DISABLED", "账号不可用");
     }

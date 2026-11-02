@@ -93,8 +93,17 @@ document.addEventListener('keydown', event => {
   if (['ArrowUp','ArrowDown'].includes(event.key)) { event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1); }
 });
 
-// 每次开面板、切视频或切排序都创建新的 view；迟到的响应只能修改自己所属的 view。
+// 只在当前页面记住最近 6 个视频。点赞状态由同一视频的两种排序共用。
+const panels = new Map();
+function panelFor(id) {
+  const panel = panels.get(id) || {id, sorts:new Map(), states:new Map()};
+  panels.delete(id); panels.set(id, panel);
+  if (panels.size > 6) panels.delete(panels.keys().next().value);
+  return panel;
+}
+const scrollBox = $('panel').querySelector('.scroll');
 function openPanel(open) {
+  if (view) view.scroll = scrollBox.scrollTop;
   $('panel').hidden = !open;
   $('toggle').setAttribute('aria-expanded', String(open));
   if (open) resetComments();
@@ -105,42 +114,118 @@ $('close').onclick = () => openPanel(false);
 for (const b of document.querySelectorAll('[data-sort]')) b.onclick = () => {
   if (sort !== b.dataset.sort) { sort = b.dataset.sort; resetComments(); }
 };
-$('refresh').onclick = () => resetComments();
-function resetComments() {
+$('refresh').onclick = () => resetComments(true);
+function resetComments(refresh = false) {
   const v = active();
   if (!v) return;
-  view = {id:v.id, sort, rows:new Map(), cursor:null, busy:false, pinned:null};
+  if (view) view.scroll = scrollBox.scrollTop;
+  const panel = panelFor(v.id);
+  if (refresh) {
+    for (const [id, state] of panel.states) if (!state.writing) panel.states.delete(id);
+  }
+  if (refresh || !panel.sorts.has(sort)) {
+    panel.sorts.set(sort, {id:v.id, panel, sort, rows:new Map(), cursor:null, busy:false, loaded:false,
+      error:null, retry:false, pinned:null, scroll:0});
+  }
+  view = panel.sorts.get(sort);
   for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', String(sort === b.dataset.sort));
   $('content').value = drafts.get(v.id) || '';
-  $('panel').querySelector('.scroll').scrollTop = 0;
-  $('list-status').textContent = '';
-  renderRows(); composer(); readPage(view);
+  renderPanel(view); composer(); scrollBox.scrollTop = view.scroll;
+  if (!view.loaded && !view.error) readPage(view);
+  else syncLikes(view);
+}
+function renderPanel(target) {
+  if (target !== view) return;
+  renderRows();
+  $('list-status').textContent = target.busy ? '加载中…' : target.error || (target.rows.size ? '' : '还没有评论，来说第一句吧。');
+  $('more').textContent = target.retry ? '重试' : '加载更多';
+  $('more').hidden = target.busy || !(target.retry || target.cursor);
 }
 $('more').onclick = () => { if (view) readPage(view); };
 async function readPage(target) {
   if (target.busy) return;
-  target.busy = true;
-  $('more').hidden = true; $('list-status').textContent = '加载中…';
+  target.busy = true; target.error = null; target.retry = false; renderPanel(target);
   const q = new URLSearchParams({sort:target.sort});
   if (target.cursor) q.set('cursor', target.cursor);
   try {
     const data = await request(pathFor(target.id) + '?' + q);
-    if (view !== target) return;
+    if (target.panel.sorts.get(target.sort) !== target) return;
     data.items.forEach(row => target.rows.set(row.id, row));
     if (target.pinned && target.rows.has(target.pinned.id)) target.pinned = null;
-    target.cursor = data.nextCursor;
-    $('more').textContent = '加载更多'; $('more').hidden = !data.hasMore;
-    $('list-status').textContent = target.rows.size ? '' : '还没有评论，来说第一句吧。';
-    renderRows();
+    target.cursor = data.nextCursor; target.loaded = true;
+    if (view === target) syncLikes(target);
   } catch (err) {
-    if (view !== target) return;
-    $('list-status').textContent = err.message;
-    if (err.code === 'INVALID_CURSOR') {
-      $('list-status').textContent = '列表已变化，请点刷新重新加载';
-    } else if (err.status !== 404) {
-      $('more').textContent = '重试'; $('more').hidden = false;
+    target.error = err.code === 'INVALID_CURSOR' ? '列表已变化，请点刷新重新加载' : err.message;
+    target.retry = err.status !== 404 && err.code !== 'INVALID_CURSOR';
+    if (err.status === 404 && target.panel.sorts.get(target.sort) === target) {
+      target.panel.sorts.clear(); target.rows.clear(); target.pinned = null; target.cursor = null;
     }
-  } finally { target.busy = false; }
+  } finally { target.busy = false; renderPanel(target); }
+}
+async function syncLikes(target) {
+  if (!user) return;
+  const states = target.panel.states, revision = authRevision;
+  const ids = [...target.rows.keys()].filter(id => !states.has(id));
+  // 翻页时只查新出现的 ID；切换身份时可能要补查多页。
+  for (let i = 0; i < ids.length; i += 50) {
+    const batch = ids.slice(i,i+50).filter(id => !states.has(id));
+    if (!batch.length || revision !== authRevision) continue;
+    const marker = {};
+    batch.forEach(id => states.set(id, marker));
+    try {
+      const data = await request('/comments/viewer-states?' + new URLSearchParams({commentIds:batch.join(',')}));
+      if (revision !== authRevision) return;
+      const result = new Map(data.items.map(item => [item.commentId,item.liked]));
+      for (const id of batch) if (states.get(id) === marker) states.set(id, {liked:result.get(id), absent:!result.has(id)});
+    } catch (err) {
+      if (revision !== authRevision) return;
+      if (err.status === 401) { setUser(null); csrf = null; return; }
+      for (const id of batch) if (states.get(id) === marker) states.set(id, {error:true});
+    }
+    if (view?.panel === target.panel) renderRows();
+  }
+}
+function likeButton(c) {
+  const button = document.createElement('button'), state = view.panel.states.get(c.id);
+  const liked = state?.liked === true;
+  button.className = 'comment-like'; button.dataset.commentLike = c.id;
+  button.textContent = (liked ? '♥ ' : '♡ ') + (state?.count ?? c.likeCount);
+  button.setAttribute('aria-label',state?.error ? '重试读取点赞状态' : liked ? '取消评论点赞' : '点赞评论');
+  if (!user || typeof state?.liked === 'boolean') button.setAttribute('aria-pressed', String(liked));
+  button.disabled = !!user && (state?.writing || state?.absent || (!state?.error && typeof state?.liked !== 'boolean'));
+  button.onclick = () => changeLike(view, c);
+  return button;
+}
+async function changeLike(target, c) {
+  if (!user) { showLogin(); return; }
+  const panel = target.panel, states = panel.states, previous = states.get(c.id), revision = authRevision;
+  if (previous?.error) { states.delete(c.id); syncLikes(target); return; }
+  if (previous?.writing || typeof previous?.liked !== 'boolean') return;
+  const liked = !previous.liked;
+  const change = {liked, count:Math.max(0,(previous.count ?? c.likeCount) + (liked ? 1 : -1)), writing:true};
+  states.set(c.id, change); renderRows();
+  let submitted = false;
+  try {
+    csrf ??= (await request('/auth/csrf')).csrfToken;
+    submitted = true;
+    await request('/comments/' + encodeURIComponent(c.id) + '/like', {
+      method:liked ? 'PUT' : 'DELETE', headers:{'X-CSRF-Token':csrf}
+    });
+    change.writing = false;
+    for (const cached of panel.sorts.values()) {
+      const row = cached.rows.get(c.id);
+      if (row) row.likeCount = change.count;
+    }
+  } catch (err) {
+    if (revision !== authRevision) return;
+    if (err.status === 401) { csrf = null; setUser(null); }
+    else if (err.code === 'CSRF_INVALID') csrf = null;
+    const uncertain = submitted && (!err.status || err.status >= 500);
+    if (states.get(c.id) === change) states.set(c.id, uncertain ? {error:true} : previous);
+    notices.set(target.id, uncertain ? '点赞结果未确认，请刷新评论查看。' : err.message);
+  } finally {
+    if (view?.panel === panel) { renderRows(); composer(); }
+  }
 }
 function commentNode(c) {
   const li = document.createElement('li'); li.className = 'comment'; li.dataset.id = c.id;
@@ -153,8 +238,8 @@ function commentNode(c) {
   const body = document.createElement('div'), name = document.createElement('strong');
   const text = document.createElement('p'), detail = document.createElement('small');
   name.textContent = c.author.nickname; text.textContent = c.content;
-  detail.textContent = new Date(c.createdAt).toLocaleString('zh-CN') + ' · ' + c.likeCount + ' 赞' + (c.replyCount ? ' · ' + c.replyCount + ' 条回复' : '');
-  body.append(name, text, detail); li.append(avatar, body); return li;
+  detail.textContent = new Date(c.createdAt).toLocaleString('zh-CN') + (c.replyCount ? ' · ' + c.replyCount + ' 条回复' : '');
+  body.append(name, text, detail, likeButton(c)); li.append(avatar, body); return li;
 }
 function renderRows() {
   $('comments').replaceChildren(...Array.from(view.rows.values(), commentNode));
@@ -182,15 +267,21 @@ $('composer').onsubmit = async event => {
     const data = await request(pathFor(v.id), postOptions({content:text}, csrf));
     v.commentCount = data.commentCount;
     if (drafts.get(v.id) === draft) drafts.delete(v.id);
-    if (active() !== v) return;
-    counts();
-    if (!view || view.id !== v.id) return;
-    $('content').value = drafts.get(v.id) || '';
-    if (view.sort === 'latest') {
-      view.rows = new Map([[data.comment.id,data.comment], ...view.rows]);
-    } else if (!view.rows.has(data.comment.id)) view.pinned = data.comment;
-    $('list-status').textContent = '';
-    renderRows();
+    const panel = panels.get(v.id);
+    if (panel) {
+      for (const cached of panel.sorts.values()) {
+        if (cached.sort === 'latest') cached.rows = new Map([[data.comment.id,data.comment], ...cached.rows]);
+        else if (!cached.rows.has(data.comment.id)) cached.pinned = data.comment;
+      }
+      if (user) panel.states.set(data.comment.id,{liked:false});
+    }
+    if (active() === v) {
+      counts();
+      if (view?.panel === panel && view) {
+        $('content').value = drafts.get(v.id) || '';
+        renderPanel(view);
+      }
+    }
   } catch (err) {
     if (err.status === 401) {
       setUser(null); csrf = null; notices.set(v.id,'请登录后再发送');
@@ -206,7 +297,9 @@ $('composer').onsubmit = async event => {
 };
 function setUser(value) {
   authRevision++;
+  for (const panel of panels.values()) panel.states.clear();
   user = value;
+  if (view) { renderRows(); syncLikes(view); }
   $('account').textContent = value?.nickname || '登录';
   $('account').disabled = Boolean(value);
 }

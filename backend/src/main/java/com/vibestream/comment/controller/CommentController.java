@@ -17,17 +17,20 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Set;
+import com.vibestream.comment.service.CommentLikeService;
 
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/v1/videos/{videoId}/comments")
+@RequestMapping("/api/v1")
 public class CommentController {
     private static final Set<String> PARAMETERS = Set.of("sort", "limit", "cursor");
     private final CommentListService service;
     private final CommentPublishService publisher;
+    private final CommentLikeService likes;
 
-    @GetMapping
+    @GetMapping("/videos/{videoId}/comments")
     public ResponseEntity<ApiResponse<CommentPage>> list(@PathVariable long videoId,
             @RequestParam(required = false) String sort, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor, HttpServletRequest request) {
@@ -43,7 +46,7 @@ public class CommentController {
                 "OK", "成功", page, (String) request.getAttribute("requestId")));
     }
 
-    @PostMapping
+    @PostMapping("/videos/{videoId}/comments")
     public ResponseEntity<ApiResponse<PublishedComment>> publish(@PathVariable long videoId,
             @RequestBody JsonNode body, HttpServletRequest request) {
         if (body == null || !body.isObject() || body.size() != 1 || !body.path("content").isTextual()) {
@@ -52,6 +55,26 @@ public class CommentController {
         var result = publisher.publish(videoId, StpUtil.getLoginIdAsLong(), body.get("content").textValue());
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(
                 new ApiResponse<>("OK", "成功", result, (String) request.getAttribute("requestId")));
+    }
+
+    @GetMapping("/comments/viewer-states")
+    public ResponseEntity<ApiResponse<CommentLikeService.ViewerStates>> viewerStates(
+            @RequestParam(required = false) List<Long> commentIds, HttpServletRequest request) {
+        if (request.getParameterMap().size() != 1 || request.getParameterValues("commentIds") == null
+                || request.getParameterValues("commentIds").length != 1) {
+            throw new InvalidArgumentException("仅接受一个 commentIds 参数");
+        }
+        return ok(likes.states(StpUtil.getLoginIdAsLong(), commentIds), request);
+    }
+
+    @RequestMapping(value = "/comments/{id}/like", method = {RequestMethod.PUT, RequestMethod.DELETE})
+    public ResponseEntity<ApiResponse<CommentLikeService.Result>> like(@PathVariable long id, HttpServletRequest request) {
+        return ok(likes.change(StpUtil.getLoginIdAsLong(), id, "PUT".equals(request.getMethod())), request);
+    }
+
+    private <T> ResponseEntity<ApiResponse<T>> ok(T data, HttpServletRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ApiResponse<>(
+                "OK", "成功", data, (String) request.getAttribute("requestId")));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
