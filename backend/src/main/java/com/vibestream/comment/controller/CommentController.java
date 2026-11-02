@@ -1,7 +1,13 @@
 package com.vibestream.comment.controller;
 
+import cn.dev33.satoken.stp.StpUtil;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.vibestream.comment.dto.PublishedComment;
 import com.vibestream.comment.dto.CommentPage;
-import com.vibestream.comment.service.CommentListException;
+import com.vibestream.comment.service.CommentPublishService;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.HttpStatus;
+import com.vibestream.comment.service.CommentException;
 import com.vibestream.comment.service.CommentListService;
 import com.vibestream.common.ApiResponse;
 import com.vibestream.common.exception.InvalidArgumentException;
@@ -16,9 +22,10 @@ import java.util.Set;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/videos/{videoId}/comments")
-public class CommentListController {
+public class CommentController {
     private static final Set<String> PARAMETERS = Set.of("sort", "limit", "cursor");
     private final CommentListService service;
+    private final CommentPublishService publisher;
 
     @GetMapping
     public ResponseEntity<ApiResponse<CommentPage>> list(@PathVariable long videoId,
@@ -36,8 +43,26 @@ public class CommentListController {
                 "OK", "成功", page, (String) request.getAttribute("requestId")));
     }
 
-    @ExceptionHandler(CommentListException.class)
-    public ResponseEntity<ApiResponse<Void>> handle(CommentListException error, HttpServletRequest request) {
+    @PostMapping
+    public ResponseEntity<ApiResponse<PublishedComment>> publish(@PathVariable long videoId,
+            @RequestBody JsonNode body, HttpServletRequest request) {
+        if (body == null || !body.isObject() || body.size() != 1 || !body.path("content").isTextual()) {
+            throw new InvalidArgumentException("请求只接受字符串字段 content");
+        }
+        var result = publisher.publish(videoId, StpUtil.getLoginIdAsLong(), body.get("content").textValue());
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(
+                new ApiResponse<>("OK", "成功", result, (String) request.getAttribute("requestId")));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> malformedBody(HttpServletRequest request) {
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(
+                new ApiResponse<>("INVALID_ARGUMENT", "请求体必须是有效的 JSON 对象", null,
+                        (String) request.getAttribute("requestId")));
+    }
+
+    @ExceptionHandler(CommentException.class)
+    public ResponseEntity<ApiResponse<Void>> handle(CommentException error, HttpServletRequest request) {
         return ResponseEntity.status(error.status()).cacheControl(CacheControl.noStore()).body(
                 new ApiResponse<>(error.code(), error.getMessage(), null, (String) request.getAttribute("requestId")));
     }

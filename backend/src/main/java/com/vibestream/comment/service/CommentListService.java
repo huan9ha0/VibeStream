@@ -3,7 +3,6 @@ package com.vibestream.comment.service;
 import com.vibestream.comment.dto.CommentPage;
 import com.vibestream.comment.mapper.CommentListMapper;
 import com.vibestream.common.exception.InvalidArgumentException;
-import com.vibestream.media.service.MediaUrlService;
 import com.vibestream.video.mapper.videofeed.VideoMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -18,7 +17,7 @@ import java.util.List;
 public class CommentListService {
     private final VideoMapper videos;
     private final CommentListMapper comments;
-    private final MediaUrlService media;
+    private final CommentAuthors authors;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CommentPage list(long videoId, String sort, int limit, String token) {
@@ -27,7 +26,7 @@ public class CommentListService {
         }
         CommentCursor last = CommentCursor.decode(token, videoId, sort);
         if (videos.selectPublishedIds(List.of(videoId)).isEmpty()) {
-            throw CommentListException.videoNotFound();
+            throw CommentException.videoNotFound();
         }
         var rows = comments.list(videoId, "hot".equals(sort), last == null ? null : last.likes(),
                 last == null ? null : last.time(), last == null ? null : last.id(), limit + 1);
@@ -41,9 +40,7 @@ public class CommentListService {
     }
 
     private CommentPage.Item toItem(CommentListMapper.Row row) {
-        String avatar = row.bucket() == null || row.objectKey() == null ? "/images/default-avatar.png"
-                : media.createReadUrl(row.bucket(), row.objectKey()).url();
-        var author = new CommentPage.Author(Long.toString(row.authorId()), row.nickname(), avatar);
+        var author = authors.view(row.authorId(), row.nickname(), row.bucket(), row.objectKey());
         return new CommentPage.Item(Long.toString(row.id()), row.content(),
                 row.createdAt().toInstant(ZoneOffset.UTC), author, row.likeCount(), row.replyCount());
     }

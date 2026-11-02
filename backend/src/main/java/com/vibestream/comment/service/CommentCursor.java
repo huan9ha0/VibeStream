@@ -13,21 +13,21 @@ record CommentCursor(long likes, LocalDateTime time, long id) {
 
     static CommentCursor decode(String token, long videoId, String sort) {
         if (token == null) return null;
-        if (token.length() > 2048) throw CommentListException.invalidCursor();
+        if (token.length() > 2048) throw CommentException.invalidCursor();
         try {
             String value = new String(Base64.getUrlDecoder().decode(token), StandardCharsets.UTF_8);
             String[] parts = value.split("\\|", -1);
             if (parts.length != 5 || !Long.toString(videoId).equals(parts[0]) || !sort.equals(parts[1])) {
-                throw CommentListException.invalidCursor();
+                throw CommentException.invalidCursor();
             }
             var position = new CommentCursor(Long.parseLong(parts[2]), LocalDateTime.parse(parts[3]), Long.parseLong(parts[4]));
             if (position.id <= 0 || position.likes < 0 || position.time.getNano() % 1_000_000 != 0
                     || position.time.getYear() < 1000 || position.time.getYear() > 9999) {
-                throw CommentListException.invalidCursor();
+                throw CommentException.invalidCursor();
             }
             return position;
         } catch (IllegalArgumentException | DateTimeException invalid) {
-            throw CommentListException.invalidCursor();
+            throw CommentException.invalidCursor();
         }
     }
 }
