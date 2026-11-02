@@ -95,10 +95,10 @@ document.addEventListener('keydown', event => {
 });
 
 // 只在当前页面记住最近 6 个视频。点赞状态由同一视频的两种排序共用。
-const panels = new Map();
+const panels = new Map(), replyTargets = new Map();
 const refreshingCounts = new Set();
 function panelFor(id) {
-  const panel = panels.get(id) || {id, sorts:new Map(), states:new Map()};
+  const panel = panels.get(id) || {id, sorts:new Map(), states:new Map(), threads:new Map()};
   panels.delete(id); panels.set(id, panel);
   if (panels.size > 6) panels.delete(panels.keys().next().value);
   return panel;
@@ -124,6 +124,9 @@ function resetComments(refresh = false) {
   if (refresh && (sending.has(v.id) || refreshingCounts.has(v.id))) return;
   const panel = panelFor(v.id);
   if (refresh) {
+    const opened = [...panel.threads.values()].filter(t => t.open).map(t => t.root);
+    panel.threads.clear();
+    for (const root of opened) threadFor(panel,root).open = true;
     for (const [id, state] of panel.states) if (!state.writing) panel.states.delete(id);
   }
   if (refresh || !panel.sorts.has(sort)) {
@@ -166,7 +169,13 @@ async function readPage(target) {
     data.items.forEach(row => target.rows.set(row.id, row));
     if (target.pinned && target.rows.has(target.pinned.id)) target.pinned = null;
     target.cursor = data.nextCursor; target.loaded = true;
-    if (view === target) syncLikes(target);
+    if (view === target) {
+      syncLikes(target);
+      for (const id of target.rows.keys()) {
+        const thread = target.panel.threads.get(id);
+        if (thread?.open && !thread.loaded && !thread.error) loadReplies(thread);
+      }
+    }
   } catch (err) {
     target.error = err.code === 'INVALID_CURSOR' ? '列表已变化，请点刷新重新加载' : err.message;
     target.retry = err.status !== 404 && err.code !== 'INVALID_CURSOR';
@@ -181,7 +190,13 @@ async function readPage(target) {
 async function syncLikes(target) {
   if (!user) return;
   const states = target.panel.states, revision = authRevision;
-  const ids = [...target.rows.keys()].filter(id => !states.has(id));
+  const visible = new Set(target.rows.keys());
+  if (target.pinned) visible.add(target.pinned.id);
+  for (const id of [...visible]) {
+    const thread = target.panel.threads.get(id);
+    if (thread?.open) for (const key of [...thread.rows.keys(), ...thread.own.keys()]) visible.add(key);
+  }
+  const ids = [...visible].filter(id => !states.has(id));
   // 翻页时只查新出现的 ID；切换身份时可能要补查多页。
   for (let i = 0; i < ids.length; i += 50) {
     const batch = ids.slice(i,i+50).filter(id => !states.has(id));
@@ -232,6 +247,10 @@ async function changeLike(target, c) {
       const row = cached.rows.get(c.id);
       if (row) row.likeCount = change.count;
     }
+    for (const thread of panel.threads.values()) {
+      const row = thread.rows.get(c.id) || thread.own.get(c.id);
+      if (row) row.likeCount = change.count;
+    }
   } catch (err) {
     if (revision !== authRevision) return;
     if (err.status === 401) { csrf = null; setUser(null); }
@@ -243,7 +262,72 @@ async function changeLike(target, c) {
     if (view?.panel === panel) { renderRows(); composer(); }
   }
 }
-function commentNode(c) {
+// 回复串以一级评论 ID 为键；切换最热/最新、收起再展开都复用它。
+function threadFor(panel, root) {
+  if (!panel.threads.has(root)) panel.threads.set(root, {
+    root, panel, open:false, loaded:false, busy:false, cursor:null, error:'', rows:new Map(), own:new Map()
+  });
+  return panel.threads.get(root);
+}
+async function loadReplies(thread) {
+  if (thread.busy) return;
+  thread.busy = true; thread.error = '';
+  if (view?.panel === thread.panel) renderRows();
+  const query = thread.cursor ? '?' + new URLSearchParams({cursor:thread.cursor}) : '';
+  try {
+    const page = await request('/comments/' + thread.root + '/replies' + query);
+    if (thread.panel.threads.get(thread.root) !== thread) return;
+    for (const row of page.items) { thread.rows.set(row.id,row); thread.own.delete(row.id); }
+    thread.cursor = page.nextCursor; thread.loaded = true;
+    if (view?.panel === thread.panel) syncLikes(view);
+  } catch (err) {
+    thread.error = err.message || '回复加载失败，请重试';
+  } finally {
+    thread.busy = false;
+    if (view?.panel === thread.panel) renderRows();
+  }
+}
+function action(text, fn) {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = fn;
+  return b;
+}
+function selectReply(root, c) {
+  const id = active().id;
+  if (sending.has(id)) return;
+  replyTargets.set(id,{root, id:c.id, nickname:c.author.nickname});
+  notices.delete(id); composer(); $('content').focus();
+}
+function threadNode(root) {
+  const box = document.createElement('section'); box.className = 'thread';
+  const thread = view.panel.threads.get(root.id);
+  if (!root.replyCount && !thread) return box;
+  const toggle = action(thread?.open ? '收起回复' : '展开 ' + root.replyCount + ' 条回复', () => {
+    const t = threadFor(view.panel,root.id); t.open = !t.open;
+    if (t.open && !t.loaded && !t.busy) loadReplies(t);
+    else { renderRows(); if (t.open) syncLikes(view); }
+  });
+  toggle.setAttribute('aria-expanded',String(!!thread?.open)); box.append(toggle);
+  if (!thread?.open) return box;
+  const list = document.createElement('ul');
+  for (const row of thread.rows.values()) list.append(commentNode(row,root.id));
+  box.append(list);
+  if (thread.own.size) {
+    const label = document.createElement('small'); label.textContent = '刚刚回复'; box.append(label);
+    const mine = document.createElement('ul');
+    for (const row of thread.own.values()) mine.append(commentNode(row,root.id));
+    box.append(mine);
+  }
+  if (thread.busy || thread.error) {
+    const status = document.createElement('small');
+    status.setAttribute('role', thread.error ? 'alert' : 'status');
+    status.textContent = thread.error || '加载中…'; box.append(status);
+  }
+  if (!thread.busy && (!thread.loaded || thread.cursor || thread.error)) {
+    box.append(action(thread.error ? '重试加载回复' : thread.loaded ? '再看 10 条' : '查看前 10 条', () => loadReplies(thread)));
+  }
+  return box;
+}
+function commentNode(c, rootId = null) {
   const li = document.createElement('li'); li.className = 'comment'; li.dataset.id = c.id;
   const avatar = document.createElement('span'); avatar.className = 'avatar';
   avatar.textContent = Array.from(c.author.nickname)[0] || '·';
@@ -255,20 +339,33 @@ function commentNode(c) {
   const text = document.createElement('p'), detail = document.createElement('small');
   name.textContent = c.author.nickname; text.textContent = c.content;
   detail.textContent = new Date(c.createdAt).toLocaleString('zh-CN') + (c.replyCount ? ' · ' + c.replyCount + ' 条回复' : '');
-  body.append(name, text, detail, likeButton(c)); li.append(avatar, body); return li;
+  body.append(name);
+  if (rootId !== null) {
+    const who = document.createElement('small');
+    who.textContent = c.replyToNickname ? ' 回复 @' + c.replyToNickname : ' 回复的评论已删除';
+    body.append(who);
+  }
+  body.append(text, detail, likeButton(c), action('回复', () => selectReply(rootId ?? c.id,c)));
+  if (rootId === null) body.append(threadNode(c));
+  li.append(avatar, body); return li;
 }
 function renderRows() {
-  $('comments').replaceChildren(...Array.from(view.rows.values(), commentNode));
+  $('comments').replaceChildren(...[...view.rows.values()].map(row => commentNode(row)));
   $('just-posted').hidden = !view.pinned;
-  $('just-posted').textContent = view.pinned ? '刚刚发布 · ' + view.pinned.content : '';
+  $('just-posted').replaceChildren();
+  if (view.pinned) $('just-posted').append('刚刚发布', commentNode(view.pinned));
 }
 function composer() {
-  const id = active()?.id;
+  const id = active()?.id, target = replyTargets.get(id);
+  $('reply-label').textContent = target ? '回复 @' + target.nickname : '说点什么';
+  $('cancel-reply').hidden = !target;
+  $('cancel-reply').disabled = sending.has(id);
   $('refresh').disabled = sending.has(id) || refreshingCounts.has(id);
   $('send').disabled = $('refresh').disabled || !$('content').value.trim();
   $('send-status').textContent = notices.get(id) || '';
   $('send').textContent = sending.has(id) ? '发送中…' : '发送';
 }
+$('cancel-reply').onclick = () => { replyTargets.delete(active().id); notices.delete(active().id); composer(); };
 $('content').oninput = () => { if (active()) drafts.set(active().id, $('content').value); composer(); };
 $('composer').onsubmit = async event => {
   event.preventDefault();
@@ -276,17 +373,27 @@ $('composer').onsubmit = async event => {
   if (!v || !text || sending.has(v.id) || refreshingCounts.has(v.id)) return;
   if ([...text].length > 300) { notices.set(v.id,'最多可以输入 300 个字符'); composer(); return; }
   if (user === null) { showLogin(); return; }
+  const target = replyTargets.get(v.id);
   sending.add(v.id); notices.delete(v.id); composer();
   let posted = false;
   try {
     csrf ??= (await request('/auth/csrf')).csrfToken;
     posted = true;
-    const comment = await request(pathFor(v.id), postOptions({content:text}, csrf));
+    const comment = await request(pathFor(v.id), postOptions(target ? {content:text,replyToCommentId:target.id} : {content:text}, csrf));
     v.commentCount += 1;
-    if (drafts.get(v.id) === draft) drafts.delete(v.id);
+    if (drafts.get(v.id) === draft) { drafts.delete(v.id); replyTargets.delete(v.id); }
     const panel = panels.get(v.id);
     if (panel) {
-      for (const cached of panel.sorts.values()) {
+      if (target) {
+        const thread = threadFor(panel,target.root); thread.open = true;
+        if (!thread.rows.has(comment.id)) thread.own.set(comment.id,comment);
+        const parents = new Set();
+        for (const cached of panel.sorts.values()) {
+          const parent = cached.rows.get(target.root) || (cached.pinned?.id === target.root ? cached.pinned : null);
+          if (parent) parents.add(parent);
+        }
+        for (const parent of parents) parent.replyCount++;
+      } else for (const cached of panel.sorts.values()) {
         if (cached.sort === 'latest') cached.rows = new Map([[comment.id,comment], ...cached.rows]);
         else if (!cached.rows.has(comment.id)) cached.pinned = comment;
       }
@@ -306,7 +413,7 @@ $('composer').onsubmit = async event => {
     } else if (err.code === 'CSRF_INVALID') {
       csrf = null; notices.set(v.id,'凭证已过期，请再点一次发送');
     } else notices.set(v.id, posted && (!err.status || err.status >= 500)
-      ? '发送结果未确认，请刷新评论后决定是否重发。' : err.message);
+      ? '发送结果未确认，请刷新评论后决定是否重发。' : '发送失败：' + err.message);
   } finally {
     sending.delete(v.id);
     if (active() === v) composer();

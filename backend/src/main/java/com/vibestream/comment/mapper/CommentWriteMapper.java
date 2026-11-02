@@ -36,14 +36,16 @@ public interface CommentWriteMapper {
         private final long authorId;
         private final String content;
         private final LocalDateTime createdAt;
+        private final Long rootId;
+        private final Long targetId;
     }
 
     @Insert("""
-        INSERT INTO comment (video_id, author_id, content, created_at)
-        VALUES (#{videoId}, #{authorId}, #{content}, #{createdAt})
+        INSERT INTO comment (video_id, author_id, content, created_at, root_comment_id, reply_to_comment_id)
+        VALUES (#{videoId}, #{authorId}, #{content}, #{createdAt}, #{rootId}, #{targetId})
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
-    int insertRoot(NewComment comment);
+    int insertComment(NewComment comment);
 
     @Update("UPDATE video SET comment_count = comment_count + 1 WHERE id = #{videoId} AND status = 0")
     int incrementCount(@Param("videoId") long videoId);

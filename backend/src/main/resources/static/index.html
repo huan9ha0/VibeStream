@@ -29,7 +29,7 @@
         <nav aria-label="评论排序"><button data-sort="hot" aria-pressed="true">最热</button><button data-sort="latest" aria-pressed="false">最新</button><button id="refresh">刷新</button></nav>
         <div class="scroll"><ul id="comments"></ul><p id="list-status" role="status"></p><button id="more" hidden>加载更多</button></div>
         <div id="just-posted" hidden></div>
-        <form id="composer"><label for="content">说点什么</label><textarea id="content" rows="2" placeholder="写下你的评论…"></textarea><div class="bar"><small id="send-status" role="status"></small><button class="primary" id="send">发送</button></div></form>
+        <form id="composer"><label id="reply-label" for="content">说点什么</label><button id="cancel-reply" type="button" hidden>取消回复</button><textarea id="content" rows="2" placeholder="写下你的评论…"></textarea><div class="bar"><small id="send-status" role="status" aria-live="polite"></small><button class="primary" id="send">发送</button></div></form>
       </aside>
     </div>
   </section>

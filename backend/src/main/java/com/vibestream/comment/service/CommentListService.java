@@ -2,6 +2,7 @@ package com.vibestream.comment.service;
 
 import com.vibestream.comment.dto.CommentPage;
 import com.vibestream.comment.mapper.CommentListMapper;
+import com.vibestream.comment.mapper.ReplyMapper;
 import com.vibestream.common.exception.InvalidArgumentException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,7 @@ import java.time.ZoneOffset;
 public class CommentListService {
     private final CommentListMapper comments;
     private final CommentAuthors authors;
+    private final ReplyMapper replies;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CommentPage list(long videoId, String sort, int limit, String token, boolean includeCommentCount) {
@@ -38,9 +40,27 @@ public class CommentListService {
         return new CommentPage(rows.stream().limit(limit).map(this::toItem).toList(), next, includeCommentCount ? count : null);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CommentPage.Replies replies(long root, String token) {
+        if (root <= 0) throw new InvalidArgumentException("评论编号必须大于零");
+        var last = CommentCursor.decode(token, root, "replies");
+        if (replies.visibleRoot(root) == null) throw CommentException.commentNotFound();
+        var rows = replies.page(root, last == null ? null : last.time(), last == null ? null : last.id());
+        String next = null;
+        if (rows.size() > 10) {
+            var tail = rows.get(9);
+            next = new CommentCursor(0, tail.createdAt(), tail.id()).encode(root, "replies");
+        }
+        var items = rows.stream().limit(10).map(r -> new CommentPage.Item(Long.toString(r.id()),
+                r.content(), r.createdAt().toInstant(ZoneOffset.UTC),
+                authors.view(r.authorId(), r.nickname(), r.bucket(), r.objectKey()), r.likeCount(), 0,
+                r.replyToNickname())).toList();
+        return new CommentPage.Replies(items, next);
+    }
+
     private CommentPage.Item toItem(CommentListMapper.Row row) {
         var author = authors.view(row.authorId(), row.nickname(), row.bucket(), row.objectKey());
         return new CommentPage.Item(Long.toString(row.id()), row.content(),
-                row.createdAt().toInstant(ZoneOffset.UTC), author, row.likeCount(), row.replyCount());
+                row.createdAt().toInstant(ZoneOffset.UTC), author, row.likeCount(), row.replyCount(), null);
     }
 }

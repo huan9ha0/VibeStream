@@ -46,13 +46,34 @@ public class CommentController {
                 "OK", "成功", page, (String) request.getAttribute("requestId")));
     }
 
+    @GetMapping("/comments/{root}/replies")
+    public ResponseEntity<ApiResponse<CommentPage.Replies>> replies(@PathVariable long root,
+            @RequestParam(required = false) String cursor, HttpServletRequest request) {
+        if (request.getParameterMap().entrySet().stream().anyMatch(p ->
+                !p.getKey().equals("cursor") || p.getValue().length != 1)) {
+            throw new InvalidArgumentException("回复每页固定 10 条，只接受 cursor 参数");
+        }
+        return ok(service.replies(root, cursor), request);
+    }
+
     @PostMapping("/videos/{videoId}/comments")
     public ResponseEntity<ApiResponse<CommentPage.Item>> publish(@PathVariable long videoId,
             @RequestBody JsonNode body, HttpServletRequest request) {
-        if (body == null || !body.isObject() || body.size() != 1 || !body.path("content").isTextual()) {
-            throw new InvalidArgumentException("请求只接受字符串字段 content");
+        if (body == null || !body.isObject() || !body.path("content").isTextual()
+                || body.size() != (body.has("replyToCommentId") ? 2 : 1)) {
+            throw new InvalidArgumentException("请输入评论正文，仅可附带 replyToCommentId");
         }
-        var result = publisher.publish(videoId, StpUtil.getLoginIdAsLong(), body.get("content").textValue());
+        Long target = null;
+        if (body.has("replyToCommentId")) {
+            var id = body.get("replyToCommentId");
+            try {
+                if (!id.isTextual() || !id.textValue().matches("[1-9][0-9]{0,18}")) throw new NumberFormatException();
+                target = Long.parseLong(id.textValue());
+            } catch (NumberFormatException invalid) {
+                throw new InvalidArgumentException("回复目标必须是正整数字符串");
+            }
+        }
+        var result = publisher.publish(videoId, StpUtil.getLoginIdAsLong(), body.get("content").textValue(), target);
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(
                 new ApiResponse<>("OK", "成功", result, (String) request.getAttribute("requestId")));
     }

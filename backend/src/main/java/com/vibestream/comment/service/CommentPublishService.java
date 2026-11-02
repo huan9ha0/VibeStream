@@ -2,6 +2,7 @@ package com.vibestream.comment.service;
 
 import com.vibestream.comment.dto.CommentPage;
 import com.vibestream.comment.mapper.CommentWriteMapper;
+import com.vibestream.comment.mapper.ReplyMapper;
 import com.vibestream.common.exception.InvalidArgumentException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -16,9 +17,10 @@ import java.time.temporal.ChronoUnit;
 public class CommentPublishService {
     private final CommentWriteMapper comments;
     private final CommentAuthors authors;
+    private final ReplyMapper replies;
 
     @Transactional
-    public CommentPage.Item publish(long videoId, long userId, String rawContent) {
+    public CommentPage.Item publish(long videoId, long userId, String rawContent, Long targetId) {
         if (videoId <= 0) throw new InvalidArgumentException("视频编号必须大于零");
         String content = rawContent.strip();
         int length = content.codePointCount(0, content.length());
@@ -30,11 +32,14 @@ public class CommentPublishService {
 
         if (comments.lockPublishedVideo(videoId) == null) throw CommentException.videoNotFound();
 
+        var target = targetId == null ? null : replies.lockTarget(videoId, targetId);
+        if (targetId != null && target == null) throw CommentException.commentNotFound();
         var time = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MILLIS);
-        var row = new CommentWriteMapper.NewComment(videoId, userId, content, time);
-        if (comments.insertRoot(row) != 1 || row.getId() == null || comments.incrementCount(videoId) != 1) {
+        var row = new CommentWriteMapper.NewComment(videoId, userId, content, time, target == null ? null : target.rootId(), targetId);
+        if (comments.insertComment(row) != 1 || row.getId() == null || comments.incrementCount(videoId) != 1) {
             throw new IllegalStateException("发表评论未完整写入");
         }
-        return new CommentPage.Item(row.getId().toString(), content, time.toInstant(ZoneOffset.UTC), author, 0, 0);
+        return new CommentPage.Item(row.getId().toString(), content, time.toInstant(ZoneOffset.UTC), author, 0, 0,
+                target == null ? null : target.nickname());
     }
 }

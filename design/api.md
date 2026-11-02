@@ -145,7 +145,7 @@ caption 去除首尾空白后 1–300 码点。videoFileId 必须是本人就绪
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
 | GET /videos/{videoId}/comments | 游客 | sort=hot或latest；cursor?、limit?、includeCommentCount? | 一级评论分页，见[评论面板契约](comment-api.md) |
-| GET /comments/{commentId}/replies | 游客 | commentId 必须为一级评论；cursor?、limit? | 评论分页列表，回复按时间、ID正序 |
+| GET /comments/{commentId}/replies | 游客 | commentId 必须为一级评论；cursor?，固定最多 10 条 | 评论分页列表，回复按时间、ID正序 |
 | POST /videos/{videoId}/comments | 本人+CSRF | {content, replyToCommentId?} | 201，新发表的评论 |
 | DELETE /comments/{commentId} | 作者+CSRF | commentId | {commentId, rootCommentId, deletedCount, commentCount} |
 | PUT /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | 204，无响应体 |

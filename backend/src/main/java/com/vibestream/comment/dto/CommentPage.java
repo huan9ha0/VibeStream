@@ -7,6 +7,8 @@ import java.util.List;
 public record CommentPage(List<Item> items, String nextCursor,
                           @JsonInclude(JsonInclude.Include.NON_NULL) Long commentCount) {
     public record Item(String id, String content, Instant createdAt, Author author,
-                       long likeCount, long replyCount) {}
+                       long likeCount, long replyCount,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) String replyToNickname) {}
+    public record Replies(List<Item> items, String nextCursor) {}
     public record Author(String id, String nickname, String avatarUrl) {}
 }
