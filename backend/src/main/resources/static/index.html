@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VibeStream · 推荐</title>
+  <link rel="stylesheet" href="/watch.css"><script type="module" src="/watch.js"></script>
+</head>
+<body>
+<header><strong class="brand"><b>V</b> VibeStream</strong><span class="tag">生活的每一面，都值得看见。</span><button id="account">登录</button></header>
+<main>
+  <aside class="rail"><strong>◉　推荐</strong></aside>
+  <section class="feed">
+    <div class="title"><h1>为你推荐</h1><span id="position"></span></div>
+    <div class="watch">
+      <section class="stage" aria-label="视频播放区">
+        <div class="screen">
+          <video id="video" playsinline muted loop controls aria-label="当前视频"></video>
+          <p id="feed-status" role="status"></p>
+          <button id="media-retry" hidden>重新加载</button>
+        </div>
+        <div class="meta"><strong id="author"></strong><p id="caption"></p></div>
+        <div class="tools">
+          <button id="toggle" disabled aria-controls="panel" aria-expanded="false">评论 <span id="count"></span></button>
+          <div><button id="prev" disabled aria-label="上一个视频">↑</button> <button id="next" disabled aria-label="下一个视频">↓</button></div>
+        </div>
+      </section>
+      <aside id="panel" hidden aria-label="评论区">
+        <div class="panel-title"><h2>评论 <small id="panel-count"></small></h2><button id="close" aria-label="关闭评论">×</button></div>
+        <nav aria-label="评论排序"><button data-sort="hot" aria-pressed="true">最热</button><button data-sort="latest" aria-pressed="false">最新</button><button id="refresh">刷新</button></nav>
+        <div class="scroll"><ul id="comments"></ul><p id="list-status" role="status"></p><button id="more" hidden>加载更多</button></div>
+        <div id="just-posted" hidden></div>
+        <form id="composer"><label for="content">说点什么</label><textarea id="content" rows="2" placeholder="写下你的评论…"></textarea><div class="bar"><small id="send-status" role="status"></small><button class="primary" id="send">发送</button></div></form>
+      </aside>
+    </div>
+  </section>
+</main>
+<dialog id="login"><form id="login-form"><div class="panel-title"><h2>登录 VibeStream</h2><button id="dismiss" type="button" aria-label="取消登录">×</button></div>
+  <label>账号<input name="username" autocomplete="username" required></label>
+  <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+  <div class="bar"><small id="login-status" role="status"></small><button class="primary" id="submit-login">登录</button></div>
+</form></dialog>
+</body></html>
