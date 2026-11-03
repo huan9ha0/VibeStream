@@ -4,6 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.vibestream.comment.dto.CommentPage;
 import com.vibestream.comment.service.CommentPublishService;
+import com.vibestream.comment.service.CommentDeleteService;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.HttpStatus;
 import com.vibestream.comment.service.CommentException;
@@ -28,6 +29,7 @@ public class CommentController {
     private final CommentListService service;
     private final CommentPublishService publisher;
     private final CommentLikeService likes;
+    private final CommentDeleteService deletion;
 
     @GetMapping("/videos/{videoId}/comments")
     public ResponseEntity<ApiResponse<CommentPage>> list(@PathVariable long videoId,
@@ -76,6 +78,12 @@ public class CommentController {
         var result = publisher.publish(videoId, StpUtil.getLoginIdAsLong(), body.get("content").textValue(), target);
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(
                 new ApiResponse<>("OK", "成功", result, (String) request.getAttribute("requestId")));
+    }
+
+    @DeleteMapping("/comments/{id}")
+    public ResponseEntity<Void> delete(@PathVariable long id) {
+        deletion.delete(StpUtil.getLoginIdAsLong(), id);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     @GetMapping("/comments/viewer-states")

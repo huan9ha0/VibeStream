@@ -10,7 +10,7 @@ import java.util.List;
 public interface ReplyMapper {
     record Target(long rootId, String nickname) {}
     record Row(long id, String content, LocalDateTime createdAt, long authorId,
-               String nickname, String bucket, String objectKey, long likeCount, String replyToNickname) {}
+               String nickname, String bucket, String objectKey, long likeCount, String replyToNickname, String replyToCommentId) {}
 
     @Select("""
         SELECT c.id FROM comment c JOIN video v ON v.id=c.video_id AND v.status=0
@@ -21,7 +21,7 @@ public interface ReplyMapper {
     @Select("""
         <script>
         SELECT c.id,c.content,c.created_at AS createdAt,u.id AS authorId,u.nickname,
-               a.bucket,a.object_key AS objectKey,c.like_count AS likeCount,tu.nickname AS replyToNickname
+               a.bucket,a.object_key AS objectKey,c.like_count AS likeCount,tu.nickname AS replyToNickname, CAST(t.id AS CHAR) AS replyToCommentId
         FROM comment c JOIN app_user u ON u.id=c.author_id
         LEFT JOIN media_file a ON a.id=u.avatar_file_id AND a.owner_id=u.id AND a.purpose=3 AND a.status=2
         LEFT JOIN comment t ON t.id=c.reply_to_comment_id AND t.video_id=c.video_id AND t.status=0

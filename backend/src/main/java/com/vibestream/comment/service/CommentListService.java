@@ -54,13 +54,13 @@ public class CommentListService {
         var items = rows.stream().limit(10).map(r -> new CommentPage.Item(Long.toString(r.id()),
                 r.content(), r.createdAt().toInstant(ZoneOffset.UTC),
                 authors.view(r.authorId(), r.nickname(), r.bucket(), r.objectKey()), r.likeCount(), 0,
-                r.replyToNickname())).toList();
+                r.replyToNickname(), r.replyToCommentId())).toList();
         return new CommentPage.Replies(items, next);
     }
 
     private CommentPage.Item toItem(CommentListMapper.Row row) {
         var author = authors.view(row.authorId(), row.nickname(), row.bucket(), row.objectKey());
         return new CommentPage.Item(Long.toString(row.id()), row.content(),
-                row.createdAt().toInstant(ZoneOffset.UTC), author, row.likeCount(), row.replyCount(), null);
+                row.createdAt().toInstant(ZoneOffset.UTC), author, row.likeCount(), row.replyCount(), null, null);
     }
 }

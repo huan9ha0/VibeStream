@@ -98,7 +98,7 @@ document.addEventListener('keydown', event => {
 const panels = new Map(), replyTargets = new Map();
 const refreshingCounts = new Set();
 function panelFor(id) {
-  const panel = panels.get(id) || {id, sorts:new Map(), states:new Map(), threads:new Map()};
+  const panel = panels.get(id) || {id, sorts:new Map(), states:new Map(), threads:new Map(), removed:new Set(), deleteVersion:0};
   panels.delete(id); panels.set(id, panel);
   if (panels.size > 6) panels.delete(panels.keys().next().value);
   return panel;
@@ -121,7 +121,7 @@ function resetComments(refresh = false) {
   const v = active();
   if (!v) return;
   if (view) view.scroll = scrollBox.scrollTop;
-  if (refresh && (sending.has(v.id) || refreshingCounts.has(v.id))) return;
+  if (refresh && busyWriting(v.id)) return;
   const panel = panelFor(v.id);
   if (refresh) {
     const opened = [...panel.threads.values()].filter(t => t.open).map(t => t.root);
@@ -149,10 +149,11 @@ function renderPanel(target) {
 }
 $('more').onclick = () => { if (view) readPage(view); };
 async function readPage(target) {
-  if (target.busy || (target.needsCount && (sending.has(target.id) || refreshingCounts.has(target.id)))) return;
+  if (target.busy || (target.needsCount && busyWriting(target.id))) return;
   target.busy = true; target.error = null; target.retry = false; renderPanel(target);
   const q = new URLSearchParams({sort:target.sort});
   if (target.cursor) q.set('cursor', target.cursor);
+  const version = target.panel.deleteVersion;
   const withCount = target.needsCount && !target.cursor;
   if (withCount) {
     q.set('includeCommentCount', 'true'); refreshingCounts.add(target.id); composer();
@@ -166,7 +167,12 @@ async function readPage(target) {
       if (active() === video) counts();
       target.needsCount = false;
     }
-    data.items.forEach(row => target.rows.set(row.id, row));
+    for (const row of data.items) {
+      if (target.panel.removed.has(row.id)) continue;
+      const known = target.rows.get(row.id);
+      if (known && version !== target.panel.deleteVersion) row.replyCount = known.replyCount;
+      target.rows.set(row.id,row);
+    }
     if (target.pinned && target.rows.has(target.pinned.id)) target.pinned = null;
     target.cursor = data.nextCursor; target.loaded = true;
     if (view === target) {
@@ -277,7 +283,11 @@ async function loadReplies(thread) {
   try {
     const page = await request('/comments/' + thread.root + '/replies' + query);
     if (thread.panel.threads.get(thread.root) !== thread) return;
-    for (const row of page.items) { thread.rows.set(row.id,row); thread.own.delete(row.id); }
+    for (const row of page.items) {
+      if (thread.panel.removed.has(row.id)) continue;
+      hideRemovedTarget(thread.panel,row);
+      thread.rows.set(row.id,row); thread.own.delete(row.id);
+    }
     thread.cursor = page.nextCursor; thread.loaded = true;
     if (view?.panel === thread.panel) syncLikes(view);
   } catch (err) {
@@ -327,6 +337,70 @@ function threadNode(root) {
   }
   return box;
 }
+const deletions = new Set();
+function busyWriting(id) {
+  return sending.has(id) || deletions.has(id) || refreshingCounts.has(id);
+}
+function hideRemovedTarget(panel, row) {
+  if (panel.removed.has(row.replyToCommentId)) {
+    delete row.replyToNickname; delete row.replyToCommentId;
+  }
+}
+function removeFromPanel(panel, item, rootId) {
+  if (panel.removed.has(item.id)) return;
+  panel.removed.add(item.id); panel.deleteVersion++;
+  for (const cached of panel.sorts.values()) {
+    if (rootId === null) {
+      cached.rows.delete(item.id);
+      if (cached.pinned?.id === item.id) cached.pinned = null;
+    } else {
+      const parent = cached.rows.get(rootId) || (cached.pinned?.id === rootId ? cached.pinned : null);
+      if (parent) parent.replyCount = Math.max(0, parent.replyCount - 1);
+    }
+  }
+  if (rootId === null) {
+    panel.threads.delete(item.id);
+  } else {
+    const thread = panel.threads.get(rootId);
+    if (thread) {
+      thread.rows.delete(item.id); thread.own.delete(item.id);
+      for (const row of thread.rows.values()) hideRemovedTarget(panel, row);
+      for (const row of thread.own.values()) hideRemovedTarget(panel, row);
+    }
+  }
+  panel.states.delete(item.id);
+}
+async function deleteComment(item, rootId) {
+  const video = active(), panel = view?.panel;
+  if (!video || !panel || user?.id !== item.author.id || busyWriting(video.id)) return;
+  const prompt = rootId === null ? '删除这条评论？它和下面的所有回复都会被移除。' : '删除这条回复？其他人的回复会保留。';
+  if (!window.confirm(prompt)) return;
+  const displayed = rootId === null ? 1 + item.replyCount : 1;
+  deletions.add(video.id); notices.delete(video.id); renderRows(); composer();
+  let submitted = false;
+  try {
+    csrf ??= (await request('/auth/csrf')).csrfToken;
+    submitted = true;
+    await request('/comments/' + encodeURIComponent(item.id), {method:'DELETE',headers:{'X-CSRF-Token':csrf}});
+    removeFromPanel(panel,item,rootId);
+    const currentPanel = panels.get(video.id);
+    if (currentPanel && currentPanel !== panel) removeFromPanel(currentPanel,item,rootId);
+    video.commentCount = Math.max(0,video.commentCount - displayed);
+    const target = replyTargets.get(video.id);
+    if (target && (target.id === item.id || target.root === item.id)) {
+      target.removed = true;
+      notices.set(video.id,'回复目标已删除，可选择其他评论或取消回复。');
+    }
+  } catch (err) {
+    if (err.status === 401) { csrf = null; setUser(null); }
+    if (err.code === 'CSRF_INVALID') csrf = null;
+    notices.set(video.id, submitted && (!err.status || err.status >= 500)
+      ? '删除结果未确认，请刷新评论查看。' : '删除失败：' + err.message);
+  } finally {
+    deletions.delete(video.id);
+    if (active() === video) { counts(); if (view) renderPanel(view); composer(); }
+  }
+}
 function commentNode(c, rootId = null) {
   const li = document.createElement('li'); li.className = 'comment'; li.dataset.id = c.id;
   const avatar = document.createElement('span'); avatar.className = 'avatar';
@@ -346,6 +420,10 @@ function commentNode(c, rootId = null) {
     body.append(who);
   }
   body.append(text, detail, likeButton(c), action('回复', () => selectReply(rootId ?? c.id,c)));
+  if (user && user.id === c.author.id) {
+    const del = action('删除', () => deleteComment(c, rootId));
+    del.className = 'comment-delete'; del.disabled = busyWriting(active().id); body.append(del);
+  }
   if (rootId === null) body.append(threadNode(c));
   li.append(avatar, body); return li;
 }
@@ -360,8 +438,9 @@ function composer() {
   $('reply-label').textContent = target ? '回复 @' + target.nickname : '说点什么';
   $('cancel-reply').hidden = !target;
   $('cancel-reply').disabled = sending.has(id);
-  $('refresh').disabled = sending.has(id) || refreshingCounts.has(id);
-  $('send').disabled = $('refresh').disabled || !$('content').value.trim();
+  $('refresh').disabled = busyWriting(id);
+  document.querySelectorAll('#panel .comment-delete').forEach(button => { button.disabled = $('refresh').disabled; });
+  $('send').disabled = $('refresh').disabled || !!target?.removed || !$('content').value.trim();
   $('send-status').textContent = notices.get(id) || '';
   $('send').textContent = sending.has(id) ? '发送中…' : '发送';
 }
@@ -370,7 +449,7 @@ $('content').oninput = () => { if (active()) drafts.set(active().id, $('content'
 $('composer').onsubmit = async event => {
   event.preventDefault();
   const v = active(), draft = $('content').value, text = draft.trim();
-  if (!v || !text || sending.has(v.id) || refreshingCounts.has(v.id)) return;
+  if (!v || !text || busyWriting(v.id) || replyTargets.get(v.id)?.removed) return;
   if ([...text].length > 300) { notices.set(v.id,'最多可以输入 300 个字符'); composer(); return; }
   if (user === null) { showLogin(); return; }
   const target = replyTargets.get(v.id);

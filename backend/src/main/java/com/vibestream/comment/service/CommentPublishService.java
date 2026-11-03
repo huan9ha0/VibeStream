@@ -40,6 +40,6 @@ public class CommentPublishService {
             throw new IllegalStateException("发表评论未完整写入");
         }
         return new CommentPage.Item(row.getId().toString(), content, time.toInstant(ZoneOffset.UTC), author, 0, 0,
-                target == null ? null : target.nickname());
+                target == null ? null : target.nickname(), targetId == null ? null : targetId.toString());
     }
 }

@@ -147,15 +147,15 @@ caption 去除首尾空白后 1–300 码点。videoFileId 必须是本人就绪
 | GET /videos/{videoId}/comments | 游客 | sort=hot或latest；cursor?、limit?、includeCommentCount? | 一级评论分页，见[评论面板契约](comment-api.md) |
 | GET /comments/{commentId}/replies | 游客 | commentId 必须为一级评论；cursor?，固定最多 10 条 | 评论分页列表，回复按时间、ID正序 |
 | POST /videos/{videoId}/comments | 本人+CSRF | {content, replyToCommentId?} | 201，新发表的评论 |
-| DELETE /comments/{commentId} | 作者+CSRF | commentId | {commentId, rootCommentId, deletedCount, commentCount} |
+| DELETE /comments/{commentId} | 作者+CSRF | commentId | 204，无响应体 |
 | PUT /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | 204，无响应体 |
 | DELETE /comments/{commentId}/like | 本人+CSRF | commentId，无请求体 | 204，无响应体 |
 
 content 去首尾空白后 1–300 码点。replyToCommentId 不传或为 null 是一级评论，否则表示回复。rootCommentId 由服务端根据目标推导，不让前端同时提供两套可能冲突的父关系。目标必须正常、属于路径指定视频，其根评论也必须正常；不符合返回 404 `COMMENT_NOT_FOUND`。
 
-删除一级评论连同所有正常回复一起逻辑删除、清空正文。deletedCount 是本次实际删除数量，重复删除自己的已删评论返回 0。rootCommentId 在删除一级评论时返回该评论自身 ID，删除回复时返回所属根 ID。其他人的删除请求与不存在的评论统一 404；不允许作品作者删除别人独立发表的一级评论。
+删除一级评论连同所有正常回复一起逻辑删除、清空正文。按实际删除数扣减视频计数。重复删除自己的已删评论仍返回 204。其他人的删除请求与不存在的评论统一 404；不允许作品作者删除别人独立发表的一级评论。
 
-删除单条回复建议只删除该条，其他回复保留，指向已删目标时展示“回复内容已删除”；此细节仍待审阅。点赞已删除评论或已删除视频下的评论返回 404，包括取消点赞；评论点赞关系可之后清理。
+删除单条回复只删除该条，其他回复保留，指向已删目标时展示“回复的评论已删除”。点赞已删除评论或已删除视频下的评论返回 404，包括取消点赞；评论点赞关系可之后清理。
 
 发表评论是非幂等 POST：前端发送中禁用按钮，网络超时不自动重放，保留输入并提示“结果未确认，请刷新评论后再决定是否重发”。相同文本可以是合法的两条评论，不能靠内容去重。若后续要求可靠自动重试，再增加持久化请求标识；当前不声称 exactly-once。
 
@@ -216,7 +216,7 @@ RustFS 直接返回的错误不是上述 JSON。播放器加载失败先区分�
 
 ## 10. 待确认与验证
 
-已确认：Cookie 认证、逻辑外键、删除一级评论连同回复。仍需审阅：上传限制、会话7天和多端策略、密码规则、默认封面、单条回复删除行为、接口路径与字段。喜欢/收藏保持私有；不新增搜索、通知、私信或关注流。
+已确认：Cookie 认证、逻辑外键、删除一级评论连同回复。仍需审阅：上传限制、会话7天和多端策略、密码规则、默认封面、接口路径与字段。喜欢/收藏保持私有；不新增搜索、通知、私信或关注流。
 
 后续生成 OpenAPI/Apifox 定义并验证 Cookie/CSRF、权限、分页、重复请求、并发删除、上传异常与签名播放。本文件不是已经可调用的接口。
 
