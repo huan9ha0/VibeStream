@@ -1,3 +1,4 @@
+import {setupSubmission} from './submission.js';
 const $ = id => document.getElementById(id);
 const api = '/api/v1';
 async function request(path, options = {}) {
@@ -90,7 +91,7 @@ document.querySelector('.stage').addEventListener('wheel', event => {
 $('prev').onclick = () => move(-1);
 $('next').onclick = () => move(1);
 document.addEventListener('keydown', event => {
-  if ($('login').open || event.target.closest('#panel,input,textarea,button,video')) return;
+  if (!$('submission').hidden || $('login').open || event.target.closest('#panel,input,textarea,button,video')) return;
   if (['ArrowUp','ArrowDown'].includes(event.key)) { event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1); }
 });
 
@@ -528,6 +529,18 @@ $('login-form').onsubmit = async event => {
   } catch (err) { $('login-status').textContent = err.message; }
   finally { $('submit-login').disabled = false; }
 };
+setupSubmission({
+  signedIn:() => Boolean(user), login:showLogin,
+  token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  authError:err => {
+    if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
+    else if (err.code === 'CSRF_INVALID') csrf = null;
+  },
+  publish:(id,caption,token) => request('/videos',postOptions({videoFileId:id,caption},token))
+});
+if (new URLSearchParams(location.search).get('published') === '1') {
+  $('published-note').hidden = false; history.replaceState(null,'','/index.html');
+}
 const initialAuth = authRevision;
 request('/me').then(me => { if (authRevision === initialAuth) setUser(me); }).catch(err => {
   if (err.status === 401 && authRevision === initialAuth) setUser(null);

@@ -8,8 +8,9 @@
 <body>
 <header><strong class="brand"><b>V</b> VibeStream</strong><span class="tag">生活的每一面，都值得看见。</span><button id="account">登录</button></header>
 <main>
-  <aside class="rail"><strong>◉　推荐</strong></aside>
-  <section class="feed">
+  <aside class="rail"><button id="nav-feed" aria-pressed="true">◉　推荐</button><button id="nav-post" aria-pressed="false">＋　投稿</button></aside>
+  <section class="feed" id="feed-screen">
+    <p id="published-note" hidden role="status">作品已发布</p>
     <div class="title"><h1>为你推荐</h1><span id="position"></span></div>
     <div class="watch">
       <section class="stage" aria-label="视频播放区">
@@ -33,6 +34,20 @@
       </aside>
     </div>
   </section>
+    <section id="submission" class="feed" hidden>
+      <div class="title"><h1>投稿</h1></div>
+      <form id="post-form" class="post-card">
+        <label for="post-file">选择视频</label>
+        <input type="file" id="post-file" accept="video/mp4,.mp4">
+        <small>MP4 · 最长 60 秒 · 最大 100 MiB</small>
+        <video id="post-preview" controls playsinline hidden aria-label="投稿预览"></video>
+        <label for="post-caption">作品文案</label>
+        <textarea id="post-caption" rows="3" placeholder="想和大家分享什么？"></textarea>
+        <progress id="post-progress" max="100" hidden aria-label="视频上传进度"></progress>
+        <p id="post-status" role="status" aria-live="polite"></p>
+        <div class="bar"><button id="post-clear" type="button">清空</button><button id="post-send" class="primary" disabled>发布作品</button></div>
+      </form>
+    </section>
 </main>
 <dialog id="login"><form id="login-form"><div class="panel-title"><h2>登录 VibeStream</h2><button id="dismiss" type="button" aria-label="取消登录">×</button></div>
   <label>账号<input name="username" autocomplete="username" required></label>

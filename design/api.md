@@ -109,7 +109,7 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 | GET /me/liked-videos | 本人 | cursor?、limit? | 视频分页列表，按点赞时间倒序 |
 | GET /me/favorite-videos | 本人 | cursor?、limit? | 视频分页列表，按收藏时间倒序 |
 | GET /videos/{videoId}/playback | 游客 | videoId | {videoId, url, expiresAt, contentType, durationMs} |
-| POST /videos | 本人+CSRF | {videoFileId, caption} | 201，作品信息；相同作品重试返回 200 |
+| POST /videos | 本人+CSRF | {videoFileId, caption} | 201；相同作品重试返回 200，均无响应体 |
 | DELETE /videos/{videoId} | 作者+CSRF | videoId | {videoId, deleted: true} |
 | PUT /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: true, likeCount} |
 | DELETE /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: false, likeCount} |
@@ -122,19 +122,19 @@ caption 去除首尾空白后 1–300 码点。videoFileId 必须是本人就绪
 
 点赞/收藏接口表达目标状态，重复 PUT 不重复加计数，重复 DELETE 不重复减计数，成功返回提交时的实际状态。第一版不能点赞/收藏已删除视频，包括取消接口均返回 404 `VIDEO_NOT_FOUND`；客户端移除该作品，历史关系由后台清理。删除作品只检查作者权限；重复删除自己的已删除作品仍成功，不存在或访问他人作品的删除统一返回 404。
 
-投稿重试按 videoFileId 唯一关联处理：本人同文件、相同规范化文案且作品仍公开，返回原作品；文案不同或作品已删除返回 409 `MEDIA_ALREADY_PUBLISHED`。并发请求由文件锁与唯一约束兜底。已有作品检查先于“文件必须就绪”，否则成功重试会被已关联状态误拒绝。
+投稿重试按 videoFileId 唯一关联处理：本人同文件、相同规范化文案且作品仍公开，返回 200；文案不同或作品已删除返回 409 `MEDIA_ALREADY_PUBLISHED`。并发请求由文件锁与唯一约束兜底。已有作品检查先于“文件必须就绪”，否则成功重试会被已关联状态误拒绝。
 
 ## 5. 上传文件
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| POST /media/uploads | 本人+CSRF | multipart/form-data：purpose=VIDEO，file=单个视频文件 | 201，文件编号、类型、大小、媒体信息及过期时间 |
+| POST /media/uploads | 本人+CSRF | multipart/form-data：purpose=VIDEO，file=单个视频文件 | 201，仅返回 data.fileId（字符串） |
 
 此接口只上传视频，头像随 PATCH /me 提交。不能传入桶名、对象路径、文件所有者、文件状态。服务端检查真实格式、尺寸、时长和编码，不能只信扩展名或请求 Content-Type。拒绝 SVG、可执行内容和损坏文件。
 
-待确认默认值：视频 MP4、最大 100 MiB（104857600 字节）、最长 60000 毫秒；H.264 视频、可选 AAC 音轨，拒绝其他编码，不提供转码。头像 JPEG/PNG、最大 5 MiB、长宽分别不超过 4096 像素；解码时限制像素和内存。视频分辨率、码率和帧率上限在播放器与媒体检查工具确定后补齐，不承诺所有 MP4 都可播放。
+视频投稿限制：MP4、最大 100 MiB（104857600 字节）、最长 60000 毫秒；H.264 视频、可选 AAC 音轨，拒绝其他编码，不提供转码。头像 JPEG/PNG、最大 5 MiB、长宽分别不超过 4096 像素；解码时限制像素和内存。视频分辨率、码率和帧率上限在播放器与媒体检查工具确定后补齐，不承诺所有 MP4 都可播放。
 
-上传同步返回：收到 201 才表示校验及存储完成，HTTP 上传进度 100% 只代表数据发送完毕，此时显示“处理中”，收到 201 后才进入发布步骤。未关联文件建议 24 小时后过期；返回 expiresAt，发布时再次判断是否过期。
+上传同步返回：收到 201 才表示校验及存储完成，HTTP 上传进度 100% 只代表数据发送完毕，此时显示“处理中”，收到 201 后才进入发布步骤。未关联文件 24 小时后过期，发布时再次检查。
 
 错误：超大小 413 `FILE_TOO_LARGE`；格式或编码不支持 415 `MEDIA_TYPE_UNSUPPORTED`；损坏、超时长或超尺寸 422 `MEDIA_INVALID`；存储/处理服务暂不可用 503。代理层拒绝的大请求可能没有统一 JSON，前端也必须按 HTTP 状态处理。
 
