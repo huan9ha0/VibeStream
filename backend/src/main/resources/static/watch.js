@@ -553,16 +553,31 @@ function setUser(value) {
   syncVideoLikes();
   if (view) { renderRows(); syncLikes(view); }
   $('account').textContent = value?.nickname || '登录';
+  $('logout').hidden = !value;
+  $('account-status').textContent = '';
   if (changedAccount) profiles.authChanged(); else profiles.render();
   $('nav-me').setAttribute('aria-pressed',String(!!value && (location.hash === '#user/' + value.id || location.hash.startsWith('#user/' + value.id + '/work/'))));
   if (mineAfterLogin && value) {
     mineAfterLogin = false; if ($('login').open) $('login').close(); location.hash = 'user/' + value.id;
   }
 }
+const authForm = $('login-form');
+let registering = false;
+function authMode(register) {
+  registering = register;
+  $('auth-title').textContent = register ? '注册 VibeStream' : '登录 VibeStream';
+  $('submit-login').textContent = register ? '注册' : '登录';
+  $('auth-switch').textContent = register ? '已有账号？去登录' : '没有账号？去注册';
+  $('register-name').hidden = authForm.elements.nickname.disabled = !register;
+  authForm.elements.password.autocomplete = register ? 'new-password' : 'current-password';
+  authForm.elements.password.value = '';
+  $('login-status').textContent = register ? '账号限 4–32 位字母、数字或下划线，昵称最多 20 字，密码至少 8 个字符。' : '';
+}
 function showLogin() {
-  $('login-status').textContent = '';
-  if (!$('login').open) $('login').showModal();
-  $('login-form').elements.username.focus();
+  if ($('login').open) return;
+  authMode(false);
+  $('login').showModal();
+  authForm.elements.username.focus();
 }
 function openMine() {
   if (user) location.hash = 'user/' + user.id;
@@ -571,20 +586,57 @@ function openMine() {
 $('account').onclick = openMine;
 $('nav-me').onclick = openMine;
 $('dismiss').onclick = () => $('login').close();
-$('login').onclose = () => { mineAfterLogin = false; $('login-form').elements.password.value = ''; };
-$('login-form').onsubmit = async event => {
+$('login').oncancel = event => { if ($('submit-login').disabled) event.preventDefault(); };
+$('login').onclose = () => { mineAfterLogin = false; authForm.reset(); };
+$('auth-switch').onclick = () => { authMode(!registering); authForm.elements.username.focus(); };
+authForm.onsubmit = async event => {
   event.preventDefault();
-  if ($('submit-login').disabled) return;
-  $('submit-login').disabled = true;
-  const {username,password} = event.currentTarget.elements;
-  const credentials = {username:username.value, password:password.value};
+  const submit = $('submit-login'), status = $('login-status');
+  if (submit.disabled) return;
+  const {username,password,nickname} = authForm.elements;
+  const payload = {username:username.value.trim(),password:password.value};
+  if (registering) {
+    payload.nickname = nickname.value.trim();
+    if (!/^[A-Za-z0-9_]{4,32}$/.test(payload.username)) { status.textContent = '账号须为 4–32 位字母、数字或下划线'; return; }
+    if (!payload.nickname || Array.from(payload.nickname).length > 20) { status.textContent = '昵称须为 1–20 个字'; return; }
+    if (!payload.password.trim() || Array.from(payload.password).length < 8 || new TextEncoder().encode(payload.password).length > 72) {
+      status.textContent = '密码至少 8 个字符，最多 72 个 UTF-8 字节，不能全为空白'; return;
+    }
+  }
+  submit.disabled = $('auth-switch').disabled = $('dismiss').disabled = true;
+  status.textContent = registering ? '正在注册…' : '正在登录…';
   try {
     const token = (await request('/auth/csrf')).csrfToken;
-    const result = await request('/auth/login', postOptions(credentials, token));
-    csrf = result.csrfToken; setUser(result.user); $('login').close();
-    if (active()) { notices.set(active().id, '已登录'); composer(); }
-  } catch (err) { $('login-status').textContent = err.message; }
-  finally { $('submit-login').disabled = false; }
+    if (registering) {
+      await request('/auth/register',postOptions(payload,token));
+      authMode(false);
+      username.value = payload.username;
+      status.textContent = '注册成功，请输入密码登录';
+      password.focus();
+    } else {
+      const result = await request('/auth/login',postOptions(payload,token));
+      csrf = result.csrfToken; setUser(result.user);
+      if ($('login').open) $('login').close();
+      if (active()) { notices.set(active().id, '已登录'); composer(); }
+    }
+  } catch (err) { status.textContent = err.message; }
+  finally { submit.disabled = $('auth-switch').disabled = $('dismiss').disabled = false; }
+};
+$('logout').onclick = async () => {
+  if (!user || $('logout').disabled) return;
+  if (submission.busy()) { $('account-status').textContent = '投稿处理中，请完成后再退出'; return; }
+  $('logout').disabled = true;
+  $('account-status').textContent = '正在退出…';
+  try {
+    const token = csrf ?? (await request('/auth/csrf')).csrfToken;
+    await request('/auth/logout',{method:'POST',headers:{'X-CSRF-Token':token}});
+    csrf = null; setUser(null);
+    history.replaceState(null,'',location.pathname + '#feed');
+    location.reload();
+  } catch (err) {
+    if (err.code === 'CSRF_INVALID') csrf = null;
+    $('account-status').textContent = '退出未确认，请重试：' + err.message;
+  } finally { $('logout').disabled = false; }
 };
 const relationLists = setupRelationLists({
   request, ownId:() => user?.id,

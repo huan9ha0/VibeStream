@@ -41,3 +41,5 @@ form label{display:block;font-size:.9rem}textarea,input{display:block;width:100%
 .relation-more{margin:.6rem 1.2rem 1rem}.relation-more[hidden]{display:none}
 @media(max-width:480px){.relation-row{gap:.45rem}.relation-avatar{width:2.4rem;height:2.4rem}.relation-action,.relation-remove{padding:.38rem .5rem}}
 #following-count:disabled,#follower-count:disabled{background:transparent;color:inherit;opacity:1;cursor:default}
+
+#auth-switch{margin-top:.75rem}#account-status:empty{display:none}#account-status{overflow-wrap:anywhere}
