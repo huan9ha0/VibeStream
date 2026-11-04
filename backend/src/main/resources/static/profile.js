@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 
 // 仅在当前页面记住最近访问的主页，返回作品网格时不用重新请求前几页。
-export function setupProfiles(request, ownId, {token, onUpdate, authError} = {}) {
+export function setupProfiles(request, ownId, {token, onUpdate, authError, showFollow} = {}) {
   const cache = new Map(), scroller = $('works-scroll');
   let selected, shownAvatar, previewUrl, editing, profileSaving = false;
   let myLikes = newList(), myFavorites = newList();
@@ -35,6 +35,7 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
   function render() {
     if (!selected) return;
     const s = selected, profile = s.profile, mine = ownId() === s.id;
+    showFollow(profile ? s.id : null);
     $('profile-tabs').hidden = !mine;
     for (const tab of ['works','liked','favorites']) {
       $('tab-' + tab).setAttribute('aria-pressed',String(s.tab === tab));

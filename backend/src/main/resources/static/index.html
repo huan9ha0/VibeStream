@@ -19,7 +19,7 @@
           <p id="feed-status" role="status"></p>
           <button id="media-retry" hidden>重新加载</button>
         </div>
-        <div class="meta"><a id="author" hidden></a><p id="caption"></p></div>
+        <div class="meta"><a id="author" hidden></a><button type="button" id="video-follow" hidden>关注</button><small role="status" id="video-follow-status"></small><p id="caption"></p></div>
         <div class="tools">
           <button id="video-like" disabled aria-label="点赞视频">♡</button>
           <small id="video-like-status" role="status"></small>
@@ -42,7 +42,7 @@
     <div class="title"><h1 id="profile-heading">个人主页</h1><a href="#feed">返回推荐</a></div>
     <div id="profile-info" class="profile-info" hidden>
       <div id="profile-avatar" class="profile-avatar"></div>
-      <div><h2 id="profile-name"></h2><p id="profile-bio"></p></div>
+      <div><h2 id="profile-name"></h2><button type="button" id="profile-follow" hidden>关注</button><small role="status" id="profile-follow-status"></small><p id="profile-bio"></p></div>
     </div>
     <button id="profile-edit-open" class="profile-edit-open" hidden>编辑资料</button>
     <form id="profile-edit" class="profile-edit" hidden>

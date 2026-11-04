@@ -1,3 +1,4 @@
+import {setupFollows} from './follow.js';
 import {setupVideoLikes} from './video-likes.js';
 import {setupProfiles} from './profile.js';
 import {setupSubmission} from './submission.js';
@@ -524,7 +525,7 @@ function setUser(value) {
   for (const panel of panels.values()) panel.states.clear();
   const changedAccount = user?.id !== value?.id;
   user = value;
-  if (changedAccount) videoLikes.reset();
+  if (changedAccount) { follows.reset(); videoLikes.reset(); }
   syncVideoLikes();
   if (view) { renderRows(); syncLikes(view); }
   $('account').textContent = value?.nickname || '登录';
@@ -561,8 +562,17 @@ $('login-form').onsubmit = async event => {
   } catch (err) { $('login-status').textContent = err.message; }
   finally { $('submit-login').disabled = false; }
 };
+const follows = setupFollows({
+  ownId:() => user?.id, login:showLogin, request,
+  token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  authError:err => {
+    if (err.code === 'CSRF_INVALID') csrf = null;
+    if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
+  }
+});
 const profiles = setupProfiles(request,() => user?.id, {
   token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  showFollow:id => follows.show('profile',id),
   onUpdate:profile => {
     if (!user) return;
     user.nickname = profile.nickname;
@@ -592,10 +602,12 @@ const videoLikes = setupVideoLikes({
     if (err.code === 'CSRF_INVALID') csrf = null;
     if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
   },
+  seedFollow:follows.seed,
   accepted:(video,liked) => profiles.recordLike(video,liked),
   favoriteChanged:(video,favorited) => profiles.recordFavorite(video,favorited)
 });
 function syncVideoLikes() {
+  follows.show('video',active()?.author.id);
   videoLikes.show(screen === 'feed' ? videos.slice(index,index+5) : [active()].filter(Boolean));
 }
 const initialAuth = authRevision;
@@ -610,6 +622,7 @@ async function route(event) {
   if (screen === 'feed' && active()) feedResume = {id:active().id,time:player.currentTime,playing:!player.paused};
   const version = ++routeVersion;
   ++playRevision;
+  follows.show('video',null); follows.show('profile',null);
   profiles.leave();
   if (!$('panel').hidden) openPanel(false);
   player.pause(); screen = nextScreen; workVideo = null; videoLikes.render();

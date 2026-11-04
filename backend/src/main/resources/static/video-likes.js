@@ -1,4 +1,4 @@
-export function setupVideoLikes({active,signedIn,login,request,token,authError,accepted,favoriteChanged}) {
+export function setupVideoLikes({active,signedIn,login,request,token,authError,accepted,favoriteChanged,seedFollow}) {
   const button = document.getElementById('video-like');
   const status = document.getElementById('video-like-status');
   const star = document.getElementById('video-favorite');
@@ -26,7 +26,7 @@ export function setupVideoLikes({active,signedIn,login,request,token,authError,a
     if (signedIn()) {
       for (const video of videos) {
         if (states.has(video.id)) continue;
-        const state = {loading:true};
+        const state = {loading:true,authorId:video.author.id};
         states.set(video.id,state);
         batch.push([video.id,state]);
       }
@@ -38,11 +38,13 @@ export function setupVideoLikes({active,signedIn,login,request,token,authError,a
       const data = await request('/videos/viewer-states?' + new URLSearchParams({videoIds:ids}));
       for (const [id,state] of batch) {
         const item = data.items.find(item => item.videoId === id);
+        if (states.get(id) === state) seedFollow(state.authorId,item?.followingAuthor);
         if (item) { state.liked = item.liked; state.favorited = item.favorited; }
         else { state.missing = true; state.message = '视频已不可用'; }
       }
     } catch (err) {
-      for (const [,state] of batch) {
+      for (const [id,state] of batch) {
+        if (states.get(id) === state) seedFollow(state.authorId,null);
         state.readError = true; state.message = '互动状态读取失败，点击爱心或星标重试';
       }
       if (states.get(batch[0][0]) === batch[0][1]) authError(err);

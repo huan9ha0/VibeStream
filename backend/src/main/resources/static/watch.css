@@ -20,3 +20,5 @@ form label{display:block;font-size:.9rem}textarea,input{display:block;width:100%
 #video-like[aria-pressed=true]{color:#ff83a6}#video-like-status:empty{display:none}
 
 #video-favorite[aria-pressed=true]{color:#ffce66}#video-favorite-status:empty{display:none}
+
+#video-follow{margin-left:.65rem}#video-follow[aria-pressed=true],#profile-follow[aria-pressed=true]{color:var(--muted);background:#eeeef2}

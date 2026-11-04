@@ -165,17 +165,18 @@ content 去首尾空白后 1–300 码点。replyToCommentId 不传或为 null �
 |---|---|---|---|
 | GET /me/following | 本人 | cursor?、limit? | 用户关系分页列表 |
 | GET /me/followers | 本人 | cursor?、limit? | 用户关系分页列表 |
-| PUT /me/following/{userId} | 本人+CSRF | 目标用户ID，无请求体 | RelationResult |
-| DELETE /me/following/{userId} | 本人+CSRF | 目标用户ID，无请求体 | RelationResult |
+| GET /me/following/{userId} | 本人 | 目标用户ID | {following: boolean} |
+| PUT /me/following/{userId} | 本人+CSRF | 目标用户ID，无请求体 | 204，无响应体 |
+| DELETE /me/following/{userId} | 本人+CSRF | 目标用户ID，无请求体 | 204，无响应体 |
 | DELETE /me/followers/{userId} | 本人+CSRF | 要移除的粉丝ID，无请求体 | RelationResult |
 
-RelationResult = `{userId, following, followedBy, followingCount, followerCount}`；两个数量均属于当前登录用户，两个布尔值均从当前登录用户视角表达。回关复用 PUT，互关由 following && followedBy 得出。
+移除粉丝的计划响应 RelationResult = `{userId, following, followedBy, followingCount, followerCount}`；两个数量均属于当前登录用户，两个布尔值均从当前登录用户视角表达。回关复用 PUT，互关由 following && followedBy 得出。
 
 关注自己返回 422 `CANNOT_FOLLOW_SELF`，目标不存在返回 404 `USER_NOT_FOUND`，新增关注停用账号返回 409 `USER_UNAVAILABLE`。取消关系允许清除停用账号的历史关系。
 
 A 移除 B 粉丝只删除 (B,A)，A 取消关注 B 只删除 (A,B)；重复操作成功。移除不等于拉黑，对方之后可再次关注。前端移除前确认；服务端不增加“二次确认接口”。
 
-操作完成后的数量可能受同时发生的其他关注影响，不保证多个请求读到完全相同值。前端使用服务端返回结果更新按钮和个人数量，不按点击次数盲目加减。
+播放页复用 viewer-states 中的 followingAuthor；直接进入作者主页时按需读取关注状态。关注或取消成功后，本地同步两个按钮。
 
 ## 8. 异常与前端行为
 
