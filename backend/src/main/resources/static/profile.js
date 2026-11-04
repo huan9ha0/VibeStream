@@ -1,9 +1,11 @@
 const $ = id => document.getElementById(id);
 
 // 仅在当前页面记住最近访问的主页，返回作品网格时不用重新请求前几页。
-export function setupProfiles(request, ownId, {token, onUpdate, authError, showFollow, openRelations} = {}) {
+export function setupProfiles(request, ownId, {token, onUpdate, onVideoDeleted, authError, showFollow, openRelations} = {}) {
   const cache = new Map(), scroller = $('works-scroll');
   let selected, shownAvatar, previewUrl, editing, profileSaving = false;
+  const deleting = new Set(), deletedVideos = new Set();
+  let deleteError = '', deleteErrorOwner = null;
   let myLikes = newList(), myFavorites = newList();
   function avatar(profile) {
     if (shownAvatar === profile) return;
@@ -30,7 +32,49 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
       date.textContent = publishedAt.toLocaleDateString('zh-CN');
       link.append(cover,caption,date);
     } else link.append(cover,caption);
-    return link;
+    const mine = selected && selected.tab === 'works' && selected.id === ownId() &&
+      (item.authorId == null || String(item.authorId) === String(selected.id));
+    if (!mine) return link;
+    const wrapper = document.createElement('div'); wrapper.className = 'work-card-wrap';
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'work-delete';
+    remove.textContent = deleting.has(item.id) ? '正在删除…' : '删除作品';
+    remove.disabled = deleting.has(item.id);
+    remove.setAttribute('aria-label', '删除作品：' + (item.caption || '未命名作品'));
+    const owner = selected;
+    remove.onclick = () => deleteWork(owner,item.id,remove);
+    wrapper.append(link,remove);
+    return wrapper;
+  }
+  async function deleteWork(owner,id,button) {
+    if (owner !== selected || owner.id !== ownId() || deleting.has(id)) return;
+    if (!window.confirm('确定删除这条作品吗？删除后无法恢复。')) return;
+    owner.deleteError = '';
+    deleting.add(id); button.disabled = true; button.textContent = '正在删除…';
+    try {
+      const csrf = await token();
+      if (ownId() !== owner.id) return;
+      await request('/videos/' + encodeURIComponent(id), {method:'DELETE',headers:{'X-CSRF-Token':csrf}});
+      deletedVideos.add(id);
+      const page = cache.get(owner.id);
+      if (page) {
+        page.works.items.delete(id);
+        if (page.profile) page.profile = {...page.profile,workCount:Math.max(0,page.profile.workCount - 1)};
+        if (page.infoBusy) page.countsDirty = true;
+      }
+      myLikes.items.delete(id); myFavorites.items.delete(id);
+      onVideoDeleted?.(id);
+    } catch (err) {
+      if (owner.id === ownId()) {
+        owner.deleteError = err.message || '删除失败，请重试';
+        authError?.(err);
+      }
+    } finally {
+      deleting.delete(id);
+      if (selected && (selected.id === owner.id || selected.tab !== 'works')) {
+        selected[selected.tab].scroll = scroller.scrollTop;
+        showList(selected);
+      }
+    }
   }
   function render() {
     if (!selected) return;
@@ -58,7 +102,7 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
     $('works-count').textContent = !liked && !favorite && profile ? String(profile.workCount) : '';
     const empty = list.loaded && !list.items.size;
     const emptyText = liked ? '还没有喜欢的视频' : favorite ? '还没有收藏的视频' : mine ? '你还没有发布作品' : '还没有作品';
-    $('works-status').textContent = list.error || (list.busy ? '正在加载…' : empty ? emptyText : '');
+    $('works-status').textContent = [list.error || (list.busy ? '正在加载…' : empty ? emptyText : ''), deleteErrorOwner === s.id ? deleteError : ''].filter(Boolean).join(' · ');
     $('own-post').hidden = liked || favorite || !mine || !empty || !!list.error;
     $('works-more').hidden = list.busy || (!list.next && !list.error);
     $('works-more').textContent = list.error ? '重试加载' : '加载更多';
@@ -162,8 +206,15 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
   }
   async function info(s) {
     if (s.infoBusy) return;
+    const deletedAtRequest = s.deletedWorkCount || 0;
     s.infoBusy = true; s.countsDirty = false; s.infoError = ''; if (selected === s) render();
-    try { s.profile = await request('/users/' + s.id); }
+    try {
+      const profile = await request('/users/' + s.id);
+      const deletedDuringRequest = (s.deletedWorkCount || 0) - deletedAtRequest;
+      s.profile = deletedDuringRequest > 0
+        ? {...profile, workCount:Math.max(0, Number(profile.workCount) - deletedDuringRequest)}
+        : profile;
+    }
     catch (err) { s.infoError = err.message; }
     finally {
       s.infoBusy = false;
@@ -186,7 +237,7 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
       const data = await request(path + (params.size ? '?' + params : ''));
       if (s[tab] !== list) return; // 切换账号后，丢弃旧会话的响应。
       for (const item of data.items) {
-        if ((liked || favorite) && list.hidden.has(item.id)) continue;
+        if (list.hidden.has(item.id) || deletedVideos.has(String(item.id))) continue;
         if (list.items.has(item.id)) continue;
         list.items.set(item.id,item);
         if (selected === s && s.tab === tab) $('works-grid').append(card(item));
@@ -215,19 +266,22 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
   }
   function authChanged() {
     myLikes = newList(); myFavorites = newList();
+    deleteError = ''; deleteErrorOwner = null;
     for (const s of cache.values()) {
+      s.deleteError = '';
       s.liked = s.id === ownId() ? myLikes : null;
       s.favorites = s.id === ownId() ? myFavorites : null;
       if (s.tab === 'liked' || s.tab === 'favorites') {
         s.tab = 'works';
-        if (selected === s) showList(s);
       }
     }
-    render();
+    if (selected?.tab === 'works') showList(selected);
+    else render();
   }
   function updatePrivateList(list, tab, video, active) {
     if (!ownId()) return;
     const id = video.id;
+    if (deletedVideos.has(String(id))) active = false;
     const previous = list.items.get(id);
     list.items.delete(id);
     if (active) {

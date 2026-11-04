@@ -15,6 +15,7 @@ async function request(path, options = {}) {
 const postOptions = (value, token) => ({
   method: 'POST', headers: {'Content-Type':'application/json', 'X-CSRF-Token':token}, body: JSON.stringify(value)
 });
+const deletedVideos = new Set();
 const videos = [], drafts = new Map(), sending = new Set(), notices = new Map();
 let index = -1, feedNext = null, loadingFeed = false, sort = 'hot', view, user, csrf, authRevision = 0;
 let screen = '', routeVersion = 0, workVideo = null, mineAfterLogin = false, feedResume = null;
@@ -47,7 +48,7 @@ async function move(direction) {
     try {
       const data = await feedPage(start);
       for (const item of data.items) {
-        if (!videos.some(v => v.id === item.id)) videos.push({...item, start});
+        if (!deletedVideos.has(item.id) && !videos.some(v => v.id === item.id)) videos.push({...item, start});
       }
       feedNext = data.hasMore ? data.next : null;
       if (screen !== 'feed') return;
@@ -58,6 +59,28 @@ async function move(direction) {
   }
   index = target;
   showVideo(active());
+}
+function forgetVideo(id) {
+  deletedVideos.add(id);
+  const wasPlaying = active()?.id === id;
+  const position = videos.findIndex(video => video.id === id);
+  if (position >= 0) {
+    videos.splice(position,1);
+    if (position < index || index >= videos.length) index--;
+  }
+  if (feedResume?.id === id) feedResume = null;
+  if (workVideo?.id === id) workVideo = null;
+  panels.delete(id); drafts.delete(id); notices.delete(id);
+  if (!wasPlaying && (screen === 'feed' || screen === 'work')) return;
+  if (!wasPlaying && videos.length) return;
+  if (!$('panel').hidden) openPanel(false);
+  ++playRevision;
+  player.pause(); player.removeAttribute('src'); player.load();
+  $('author').hidden = true; $('caption').textContent = '';
+  nav(); counts(); syncVideoLikes();
+  if (screen === 'feed') {
+    if (active()) showVideo(active()); else move(1);
+  } else if (screen === 'work') message('作品已删除');
 }
 function showVideo(v, resume = null) {
   $('author').hidden = false; $('author').href = '#user/' + v.author.id;
@@ -587,6 +610,7 @@ const follows = setupFollows({
 });
 const profiles = setupProfiles(request,() => user?.id, {
   token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  onVideoDeleted:forgetVideo,
   openRelations:kind => relationLists.open(kind),
   showFollow:id => follows.show('profile',id),
   onUpdate:profile => {
@@ -667,6 +691,7 @@ async function route(event) {
   try {
     const data = await request('/videos/' + id + '/playback');
     if (version !== routeVersion) return;
+    if (deletedVideos.has(id)) throw new Error('作品已删除');
     if (data.author.id !== uid) throw new Error('作品不属于此主页');
     workVideo = Object.assign(videos.find(v => v.id === id) || {}, {
       id,caption:data.caption,author:data.author,commentCount:data.commentCount,likeCount:data.likeCount,publishedAt:data.publishedAt,

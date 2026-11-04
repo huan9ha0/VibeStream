@@ -110,7 +110,7 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 | GET /me/favorite-videos | 本人 | lastFavoritedAt?、lastId?（一起传） | 每页最多 12 条，按收藏时间、视频 ID 倒序 |
 | GET /videos/{videoId}/playback | 游客 | videoId | 播放地址、有效期、作者、文案和评论数；[主页契约](profile-works.md) |
 | POST /videos | 本人+CSRF | {videoFileId, caption} | 201；相同作品重试返回 200，均无响应体 |
-| DELETE /videos/{videoId} | 作者+CSRF | videoId | {videoId, deleted: true} |
+| DELETE /videos/{videoId} | 作者+CSRF | videoId，无请求体 | 204，无响应体 |
 | PUT /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: true, likeCount} |
 | DELETE /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: false, likeCount} |
 | PUT /videos/{videoId}/favorite | 本人+CSRF | videoId，无请求体 | 204，无响应体 |
