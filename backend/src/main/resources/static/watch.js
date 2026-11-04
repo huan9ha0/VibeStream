@@ -557,7 +557,18 @@ $('login-form').onsubmit = async event => {
   } catch (err) { $('login-status').textContent = err.message; }
   finally { $('submit-login').disabled = false; }
 };
-const profiles = setupProfiles(request,() => user?.id);
+const profiles = setupProfiles(request,() => user?.id, {
+  token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  onUpdate:profile => {
+    if (!user) return;
+    user.nickname = profile.nickname;
+    $('account').textContent = profile.nickname || '登录';
+  },
+  authError:err => {
+    if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
+    else if (err.code === 'CSRF_INVALID') csrf = null;
+  }
+});
 const submission = setupSubmission({
   signedIn:() => Boolean(user), login:showLogin,
   token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),

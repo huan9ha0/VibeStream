@@ -26,11 +26,11 @@ public class UploadCleanup {
                         storage.deleteObject(b->b.bucket(file.bucket()).key(file.objectKey()));
                         uploads.cleaned(file.id());
                     } catch(RuntimeException e) {
-                        log.warn("清理视频对象失败 fileId={}",file.id(),e);
+                        log.warn("清理媒体对象失败 fileId={}",file.id(),e);
                         uploads.defer(file.id());
                     }
                 }
-            } catch(RuntimeException e) { log.error("扫描过期视频上传失败",e); }
+            } catch(RuntimeException e) { log.error("扫描过期媒体上传失败",e); }
             finally { running.set(false); }
         });
     }

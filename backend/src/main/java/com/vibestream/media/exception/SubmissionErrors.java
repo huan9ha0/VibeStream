@@ -17,6 +17,9 @@ public class SubmissionErrors {
     }
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<ApiResponse<Void>> tooLarge(HttpServletRequest request) {
-        return failed(new SubmissionException(413,"FILE_TOO_LARGE","视频不能超过 100 MiB"),request);
+        boolean avatar = "PATCH".equalsIgnoreCase(request.getMethod())
+                && "/api/v1/me".equals(request.getRequestURI());
+        String message = avatar ? "头像不能超过 5 MiB" : "视频不能超过 100 MiB";
+        return failed(new SubmissionException(413,"FILE_TOO_LARGE",message),request);
     }
 }

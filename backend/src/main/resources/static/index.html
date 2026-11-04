@@ -40,6 +40,16 @@
       <div id="profile-avatar" class="profile-avatar"></div>
       <div><h2 id="profile-name"></h2><p id="profile-bio"></p></div>
     </div>
+    <button id="profile-edit-open" class="profile-edit-open" hidden>编辑资料</button>
+    <form id="profile-edit" class="profile-edit" hidden>
+      <label for="edit-nickname">昵称</label><input id="edit-nickname" name="nickname" required>
+      <label for="edit-bio">个人简介</label><textarea id="edit-bio" name="bio" rows="3"></textarea>
+      <label for="edit-avatar">头像</label><input id="edit-avatar" name="avatar" type="file" accept="image/jpeg,image/png">
+      <small>PNG 或 JPEG，最大 5 MiB；昵称最多 20 字，简介最多 100 字</small>
+      <div class="profile-avatar-preview"><div id="edit-avatar-preview" class="profile-avatar"></div><button id="avatar-reset" type="button">恢复默认头像</button></div>
+      <p id="profile-edit-status" role="status" aria-live="polite"></p>
+      <div class="bar"><button id="profile-edit-cancel" type="button">取消</button><button id="profile-edit-save" class="primary">保存</button></div>
+    </form>
     <p id="profile-status" role="status"></p><button id="info-retry" hidden>重试读取资料</button>
     <h2 class="works-heading">作品 <small id="works-count"></small></h2>
     <div id="works-scroll"><div id="works-grid"></div>
