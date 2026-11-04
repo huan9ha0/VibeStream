@@ -16,7 +16,7 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
   }
   function card(item) {
     const link = document.createElement('a'); link.className = 'work-card';
-    link.href = '#user/' + selected.id + '/work/' + item.id;
+    link.href = '#user/' + (item.authorId || selected.id) + '/work/' + item.id;
     const cover = document.createElement('div'); cover.className = 'work-cover'; cover.textContent = '▶';
     if (item.coverUrl) {
       const image = new Image(); image.alt = ''; image.loading = 'lazy';
@@ -30,6 +30,9 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
   function render() {
     if (!selected) return;
     const s = selected, profile = s.profile, mine = ownId() === s.id;
+    $('profile-tabs').hidden = !mine;
+    $('tab-works').setAttribute('aria-pressed',String(s.tab !== 'liked'));
+    $('tab-liked').setAttribute('aria-pressed',String(s.tab === 'liked'));
     $('profile-heading').textContent = mine ? '我的主页' : '个人主页';
     $('profile-edit-open').hidden = !mine || !profile || !!editing;
     $('profile-info').hidden = !profile;
@@ -37,16 +40,18 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
       avatar(profile);
       $('profile-name').textContent = profile.nickname;
       $('profile-bio').textContent = profile.bio || '还没有填写个人简介';
-      $('works-count').textContent = String(profile.workCount);
-    } else $('works-count').textContent = '';
+    }
     $('profile-status').textContent = s.infoError || (profile ? '' : '正在读取主页…');
     $('info-retry').hidden = !s.infoError;
-    const empty = s.loaded && !s.items.size;
-    $('works-status').textContent = s.error || (s.busy ? '正在加载作品…' : empty ?
-      (mine ? '你还没有发布作品' : '还没有作品') : '');
-    $('own-post').hidden = !mine || !empty || !!s.error;
-    $('works-more').hidden = s.busy || (!s.next && !s.error);
-    $('works-more').textContent = s.error ? '重试加载作品' : '加载更多作品';
+    const liked = s.tab === 'liked', list = s[s.tab], label = liked ? '喜欢' : '作品';
+    $('works-label').textContent = label;
+    $('works-count').textContent = !liked && profile ? String(profile.workCount) : '';
+    const empty = list.loaded && !list.items.size;
+    const emptyText = liked ? '还没有喜欢的视频' : mine ? '你还没有发布作品' : '还没有作品';
+    $('works-status').textContent = list.error || (list.busy ? '正在加载…' : empty ? emptyText : '');
+    $('own-post').hidden = liked || !mine || !empty || !!list.error;
+    $('works-more').hidden = list.busy || (!list.next && !list.error);
+    $('works-more').textContent = list.error ? '重试加载' : '加载更多';
   }
   function preview(src, nickname) {
     const badge = $('edit-avatar-preview');
@@ -144,36 +149,72 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
     catch (err) { s.infoError = err.message; }
     finally { s.infoBusy = false; if (selected === s) render(); }
   }
+  function newList() {
+    return {items:new Map(),scroll:0,loaded:false,busy:false,next:null,error:''};
+  }
   async function page(s) {
-    if (s.busy || (s.loaded && !s.next)) return;
-    s.busy = true; s.error = ''; if (selected === s) render();
+    const tab = s.tab, list = s[tab], liked = tab === 'liked';
+    if ((liked && ownId() !== s.id) || list.busy || (list.loaded && !list.next)) return;
+    list.busy = true; list.error = ''; render();
     try {
-      const params = new URLSearchParams(s.next || {});
-      const data = await request('/users/' + s.id + '/videos' + (params.size ? '?' + params : ''));
+      const params = new URLSearchParams(list.next || {});
+      const path = liked ? '/me/liked-videos' : '/users/' + s.id + '/videos';
+      const data = await request(path + (params.size ? '?' + params : ''));
+      if (s[tab] !== list) return; // 切换账号后，丢弃旧会话的响应。
       for (const item of data.items) {
-        if (s.items.has(item.id)) continue;
-        s.items.set(item.id,item); if (selected === s) $('works-grid').append(card(item));
+        if (list.items.has(item.id)) continue;
+        list.items.set(item.id,item);
+        if (selected === s && s.tab === tab) $('works-grid').append(card(item));
       }
-      s.loaded = true; s.next = data.next;
-    } catch (err) { s.error = err.message; }
-    finally { s.busy = false; if (selected === s) render(); }
+      list.loaded = true; list.next = data.next;
+    } catch (err) {
+      if (s[tab] !== list) return;
+      list.error = err.message;
+      if (liked && ownId() === s.id) authError?.(err);
+    } finally {
+      list.busy = false;
+      if (selected === s && s.tab === tab) render();
+    }
+  }
+  function showList(s) {
+    const list = s[s.tab];
+    $('works-grid').replaceChildren(...Array.from(list.items.values(),card));
+    render(); scroller.scrollTop = list.scroll;
+    if (!list.loaded && !list.error) page(s);
+  }
+  function switchTab(tab) {
+    if (!selected || selected.tab === tab || (tab === 'liked' && ownId() !== selected.id)) return;
+    selected[selected.tab].scroll = scroller.scrollTop;
+    selected.tab = tab;
+    showList(selected);
+  }
+  function authChanged() {
+    for (const s of cache.values()) {
+      s.liked = newList();
+      if (s.tab === 'liked') {
+        s.tab = 'works';
+        if (selected === s) showList(s);
+      }
+    }
+    render();
   }
   function leave() {
-    if (selected) selected.scroll = scroller.scrollTop;
+    if (selected) selected[selected.tab].scroll = scroller.scrollTop;
     if (editing) closeEditor();
     selected = null;
   }
   function open(id) {
     leave();
-    const s = cache.get(id) || {id,items:new Map(),scroll:0};
+    const s = cache.get(id) || {id,tab:'works',works:newList(),liked:newList()};
     cache.delete(id); cache.set(id,s); if (cache.size > 4) cache.delete(cache.keys().next().value);
-    selected = s; $('works-grid').replaceChildren(...Array.from(s.items.values(),card));
-    render(); scroller.scrollTop = s.scroll;
+    selected = s;
+    showList(s);
     if (!s.profile && !s.infoError) info(s);
-    if (!s.loaded && !s.error) page(s);
   }
   $('info-retry').onclick = () => { if (selected) info(selected); };
   $('works-more').onclick = () => { if (selected) page(selected); };
+  $('tab-works').onclick = () => switchTab('works');
+  $('tab-liked').onclick = () => switchTab('liked');
   $('own-post').onclick = () => { location.hash = 'post'; };
-  return {open,leave,render};
+  return {open,leave,render,authChanged};
 }

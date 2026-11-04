@@ -51,7 +51,8 @@
       <div class="bar"><button id="profile-edit-cancel" type="button">取消</button><button id="profile-edit-save" class="primary">保存</button></div>
     </form>
     <p id="profile-status" role="status"></p><button id="info-retry" hidden>重试读取资料</button>
-    <h2 class="works-heading">作品 <small id="works-count"></small></h2>
+    <div id="profile-tabs" class="profile-tabs" hidden><button id="tab-works" type="button" aria-pressed="true">作品</button><button id="tab-liked" type="button" aria-pressed="false">喜欢</button></div>
+    <h2 class="works-heading"><span id="works-label">作品</span> <small id="works-count"></small></h2>
     <div id="works-scroll"><div id="works-grid"></div>
       <p id="works-status" role="status"></p><button id="own-post" hidden>去投稿</button>
       <button id="works-more" hidden>加载更多作品</button>

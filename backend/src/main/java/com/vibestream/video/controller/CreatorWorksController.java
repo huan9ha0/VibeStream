@@ -1,5 +1,6 @@
 package com.vibestream.video.controller;
 
+import cn.dev33.satoken.stp.StpUtil;
 import com.vibestream.common.ApiResponse;
 import com.vibestream.common.exception.InvalidArgumentException;
 import com.vibestream.video.service.CreatorWorksService;
@@ -20,13 +21,28 @@ public class CreatorWorksController {
     public ResponseEntity<ApiResponse<CreatorWorksService.Page>> list(@PathVariable long userId,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) Instant lastPublishedAt,
             @RequestParam(required=false) Long lastId,HttpServletRequest request) {
-        for(var arg:request.getParameterMap().entrySet()) {
-            if(!Set.of("lastPublishedAt","lastId").contains(arg.getKey()) || arg.getValue().length!=1 || arg.getValue()[0].isBlank())
-                throw new InvalidArgumentException("作品列表参数无效");
-        }
+        checkPageParams(request,"lastPublishedAt");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ApiResponse<>("OK","成功",
                 service.list(userId,lastPublishedAt,lastId),(String)request.getAttribute("requestId")));
     }
+    @GetMapping("/api/v1/me/liked-videos")
+    public ResponseEntity<ApiResponse<CreatorWorksService.LikedPage>> likedVideos(
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) Instant lastLikedAt,
+            @RequestParam(required=false) Long lastId,HttpServletRequest request) {
+        checkPageParams(request,"lastLikedAt");
+        var page = service.likedVideos(StpUtil.getLoginIdAsLong(),lastLikedAt,lastId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                new ApiResponse<>("OK","成功",page,(String)request.getAttribute("requestId")));
+    }
+
+    private static void checkPageParams(HttpServletRequest request,String timeField) {
+        var allowed = Set.of(timeField,"lastId");
+        for (var arg : request.getParameterMap().entrySet()) {
+            if (!allowed.contains(arg.getKey()) || arg.getValue().length!=1 || arg.getValue()[0].isBlank())
+                throw new InvalidArgumentException("列表翻页参数无效");
+        }
+    }
+
     @GetMapping("/api/v1/videos/{videoId}/playback")
     public ResponseEntity<ApiResponse<CreatorWorksService.Playback>> playback(@PathVariable long videoId,HttpServletRequest request) {
         var data=service.playback(videoId);

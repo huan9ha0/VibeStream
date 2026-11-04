@@ -9,6 +9,27 @@ import java.util.List;
 @Mapper
 public interface CreatorWorksMapper {
     record Card(long id,String caption,LocalDateTime publishedAt,String bucket,String objectKey) {}
+    record LikedRow(long id,long authorId,String caption,LocalDateTime publishedAt,
+                    String bucket,String objectKey,LocalDateTime likedAt) {}
+
+    @Select("""
+        <script>
+        SELECT v.id,v.author_id AS authorId,v.caption,v.published_at AS publishedAt,
+               c.bucket,c.object_key AS objectKey,l.created_at AS likedAt
+        FROM video_like l
+        JOIN video v ON v.id=l.video_id AND v.status=0
+        JOIN app_user a ON a.id=v.author_id AND a.status=0
+        JOIN media_file f ON f.id=v.video_file_id AND f.owner_id=v.author_id AND f.purpose=1 AND f.status=2
+        LEFT JOIN media_file c ON c.id=v.cover_file_id AND c.owner_id=v.author_id AND c.purpose=2 AND c.status=2
+        WHERE l.user_id=#{uid}
+        <if test="last != null">
+        AND (l.created_at &lt; #{time} OR (l.created_at=#{time} AND l.video_id &lt; #{last}))
+        </if>
+        ORDER BY l.created_at DESC,l.video_id DESC LIMIT 13
+        </script>
+        """)
+    List<LikedRow> likedCards(@Param("uid") long uid,@Param("time") LocalDateTime time,@Param("last") Long last);
+
     record Play(long authorId,String nickname,String caption,long commentCount,String bucket,String objectKey,String avatarBucket,String avatarKey) {}
 
     @Select("SELECT COUNT(*) FROM app_user WHERE id=#{id} AND status=0")

@@ -106,7 +106,7 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 | GET /videos/feed | 游客 | lastPublishedAt?、lastId?，同时传或同时省略 | 固定最多5条，含播放地址和过期时间；[输入输出](video-feed-api.md) |
 | GET /videos/{videoId} | 游客 | videoId | 作品信息 |
 | GET /users/{userId}/videos | 游客 | userId、lastPublishedAt?、lastId? | 每页最多 12 个公开作品，仅卡片信息和下一页位置 |
-| GET /me/liked-videos | 本人 | cursor?、limit? | 视频分页列表，按点赞时间倒序 |
+| GET /me/liked-videos | 本人 | lastLikedAt?、lastId?（一起传） | 每页最多 12 条；按点赞时间、视频 ID 倒序，见[我的喜欢](profile-works.md#我的喜欢) |
 | GET /me/favorite-videos | 本人 | cursor?、limit? | 视频分页列表，按收藏时间倒序 |
 | GET /videos/{videoId}/playback | 游客 | videoId | 播放地址、有效期、作者、文案和评论数；[主页契约](profile-works.md) |
 | POST /videos | 本人+CSRF | {videoFileId, caption} | 201；相同作品重试返回 200，均无响应体 |

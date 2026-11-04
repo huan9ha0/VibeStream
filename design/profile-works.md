@@ -19,3 +19,9 @@
 `PATCH /api/v1/me` 使用登录 Cookie 和 `X-CSRF-Token`。表单只传修改项：`nickname`、`bio`、`avatar` 文件或 `resetAvatar=true`。昵称 1–20 字，简介最多 100 字；头像支持 JPEG、PNG，最大 5 MiB，每边最多 4096 像素。
 
 成功返回的 `data` 包含 `nickname`、`bio`、`avatarUrl`。页面直接更新资料，保留已加载的作品。头像替换成功后，旧文件交给后台清理。
+
+## 我的喜欢
+
+只有本人主页有「喜欢」入口。选中后请求 `GET /api/v1/me/liked-videos`，后端从登录会话取用户 ID。每次最多 12 条，按点赞时间、视频 ID 倒序，只列仍可播放的作品。
+
+卡片返回 `id, authorId, caption, coverUrl, publishedAt`，播放地址在点开视频时获取。有下一页时将 `next` 中的 `lastLikedAt, lastId` 原样带回。列表读取已落库的点赞关系，刚被接收的点赞可能暂时看不到。

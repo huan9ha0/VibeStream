@@ -25,24 +25,49 @@ public class CreatorWorksService {
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Page list(long uid,Instant time,Long last) {
-        if(uid<=0 || (time==null)!=(last==null) || last!=null && last<=0)
-            throw new InvalidArgumentException("用户编号或翻页位置无效");
-        LocalDateTime boundary=null;
-        if(time!=null) {
-            if(time.isBefore(Instant.parse("1000-01-01T00:00:00Z")) || time.isAfter(Instant.parse("9999-12-31T23:59:59.999Z")) || time.getNano()%1000000!=0)
-                throw new InvalidArgumentException("翻页时间无效");
-            boundary=LocalDateTime.ofInstant(time,ZoneOffset.UTC);
-        }
+        if(uid<=0) throw new InvalidArgumentException("用户编号无效");
+        LocalDateTime boundary = pageBoundary(time,last);
         if(!works.visibleUser(uid)) throw new UserNotFoundException("用户不存在或主页不可见");
         var rows=works.cards(uid,boundary,last);
         var items=rows.stream().limit(PAGE_SIZE).map(r -> new Card(Long.toString(r.id()),r.caption(),
-                r.publishedAt().toInstant(ZoneOffset.UTC),r.bucket()==null ? null : media.createReadUrl(r.bucket(),r.objectKey()).url())).toList();
+                r.publishedAt().toInstant(ZoneOffset.UTC),coverUrl(r.bucket(),r.objectKey()))).toList();
         Next next=null;
         if(rows.size()>PAGE_SIZE) {
             var tail=items.getLast();
             next=new Next(tail.publishedAt(),tail.id());
         }
         return new Page(items,next);
+    }
+
+    public record LikedCard(String id,String authorId,String caption,Instant publishedAt,String coverUrl) {}
+    public record LikedNext(Instant lastLikedAt,String lastId) {}
+    public record LikedPage(List<LikedCard> items,LikedNext next) {}
+
+    public LikedPage likedVideos(long viewerId,Instant time,Long last) {
+        var rows = works.likedCards(viewerId,pageBoundary(time,last),last);
+        var items = rows.stream().limit(PAGE_SIZE).map(row -> new LikedCard(
+                Long.toString(row.id()),Long.toString(row.authorId()),row.caption(),
+                row.publishedAt().toInstant(ZoneOffset.UTC),coverUrl(row.bucket(),row.objectKey()))).toList();
+        LikedNext next = null;
+        if (rows.size() > PAGE_SIZE) {
+            var tail = rows.get(PAGE_SIZE - 1);
+            next = new LikedNext(tail.likedAt().toInstant(ZoneOffset.UTC),Long.toString(tail.id()));
+        }
+        return new LikedPage(items,next);
+    }
+
+    private static LocalDateTime pageBoundary(Instant time,Long last) {
+        if ((time==null)!=(last==null) || last!=null && last<=0)
+            throw new InvalidArgumentException("翻页位置无效");
+        if (time==null) return null;
+        if (time.isBefore(Instant.parse("1000-01-01T00:00:00Z")) ||
+                time.isAfter(Instant.parse("9999-12-31T23:59:59.999Z")) || time.getNano()%1_000_000!=0)
+            throw new InvalidArgumentException("翻页时间无效");
+        return LocalDateTime.ofInstant(time,ZoneOffset.UTC);
+    }
+
+    private String coverUrl(String bucket,String key) {
+        return bucket==null ? null : media.createReadUrl(bucket,key).url();
     }
 
     public Playback playback(long id) {

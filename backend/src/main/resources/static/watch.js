@@ -521,10 +521,11 @@ $('composer').onsubmit = async event => {
 function setUser(value) {
   authRevision++;
   for (const panel of panels.values()) panel.states.clear();
+  const changedAccount = user?.id !== value?.id;
   user = value;
   if (view) { renderRows(); syncLikes(view); }
   $('account').textContent = value?.nickname || '登录';
-  profiles.render();
+  if (changedAccount) profiles.authChanged(); else profiles.render();
   $('nav-me').setAttribute('aria-pressed',String(!!value && (location.hash === '#user/' + value.id || location.hash.startsWith('#user/' + value.id + '/work/'))));
   if (mineAfterLogin && value) {
     mineAfterLogin = false; if ($('login').open) $('login').close(); location.hash = 'user/' + value.id;
@@ -611,9 +612,10 @@ async function route(event) {
     return;
   }
   const [,uid,id] = match;
-  $('back-profile').href = '#user/' + uid;
-  if (event?.oldURL && new URL(event.oldURL).hash === '#user/' + uid)
-    history.replaceState({fromProfile:uid},'');
+  const previousHash = event?.oldURL && new URL(event.oldURL).hash;
+  const source = previousHash && /^#user\/([1-9]\d*)$/.exec(previousHash);
+  if (source) history.replaceState({fromProfile:source[1]},'');
+  $('back-profile').href = '#user/' + (history.state?.fromProfile || uid);
   player.removeAttribute('src'); player.load();
   $('author').hidden = true; $('caption').textContent = ''; nav(); counts(); message('正在加载作品…');
   try {
