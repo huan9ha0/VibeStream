@@ -89,7 +89,7 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 | POST /auth/logout | 本人+CSRF | 无 | null，删除当前会话和 Cookie |
 | GET /me | 本人 | 无 | 本人资料 |
 | PATCH /me | 本人+CSRF | multipart/form-data：nickname?、bio?、avatar?（图片文件）、resetAvatar?（布尔值） | 本人资料 |
-| GET /users/{userId} | 游客 | userId | 用户公开资料 |
+| GET /users/{userId} | 游客 | userId | 昵称、头像、简介、公开作品数 |
 
 校验建议：username 规范化小写，4–32 位字母、数字、下划线；nickname 1–20 码点；bio 0–100 码点。密码建议至少 8 码点且 UTF-8 编码不超过 72 字节，超过直接拒绝，绝不截断后交给 BCrypt。账号重复为 409 `USERNAME_TAKEN`；登录统一返回 401 `INVALID_CREDENTIALS` 表示账号或密码错误，不区分账号是否存在。
 
@@ -105,10 +105,10 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 |---|---|---|---|
 | GET /videos/feed | 游客 | lastPublishedAt?、lastId?，同时传或同时省略 | 固定最多5条，含播放地址和过期时间；[输入输出](video-feed-api.md) |
 | GET /videos/{videoId} | 游客 | videoId | 作品信息 |
-| GET /users/{userId}/videos | 游客 | userId、cursor?、limit? | 视频分页列表，仅已发布作品 |
+| GET /users/{userId}/videos | 游客 | userId、lastPublishedAt?、lastId? | 每页最多 12 个公开作品，仅卡片信息和下一页位置 |
 | GET /me/liked-videos | 本人 | cursor?、limit? | 视频分页列表，按点赞时间倒序 |
 | GET /me/favorite-videos | 本人 | cursor?、limit? | 视频分页列表，按收藏时间倒序 |
-| GET /videos/{videoId}/playback | 游客 | videoId | {videoId, url, expiresAt, contentType, durationMs} |
+| GET /videos/{videoId}/playback | 游客 | videoId | 播放地址、有效期、作者、文案和评论数；[主页契约](profile-works.md) |
 | POST /videos | 本人+CSRF | {videoFileId, caption} | 201；相同作品重试返回 200，均无响应体 |
 | DELETE /videos/{videoId} | 作者+CSRF | videoId | {videoId, deleted: true} |
 | PUT /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: true, likeCount} |

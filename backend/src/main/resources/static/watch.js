@@ -1,3 +1,4 @@
+import {setupProfiles} from './profile.js';
 import {setupSubmission} from './submission.js';
 const $ = id => document.getElementById(id);
 const api = '/api/v1';
@@ -13,7 +14,8 @@ const postOptions = (value, token) => ({
 });
 const videos = [], drafts = new Map(), sending = new Set(), notices = new Map();
 let index = -1, feedNext = null, loadingFeed = false, sort = 'hot', view, user, csrf, authRevision = 0;
-const active = () => videos[index];
+let screen = '', routeVersion = 0, workVideo = null, mineAfterLogin = false, feedResume = null;
+const active = () => screen === 'work' ? workVideo : screen === 'feed' ? videos[index] : null;
 const player = $('video');
 const pathFor = id => '/videos/' + encodeURIComponent(id) + '/comments';
 let retryAction;
@@ -23,16 +25,16 @@ function message(text, retry = null) {
   $('media-retry').hidden = !retry;
 }
 function nav() {
-  $('prev').disabled = index <= 0 || loadingFeed;
-  $('next').disabled = loadingFeed || (index + 1 >= videos.length && !feedNext);
+  $('prev').disabled = screen !== 'feed' || index <= 0 || loadingFeed;
+  $('next').disabled = screen !== 'feed' || loadingFeed || (index + 1 >= videos.length && !feedNext);
   $('toggle').disabled = !active();
-  $('position').textContent = active() ? '第 ' + (index + 1) + ' 条' : '';
+  $('position').textContent = screen === 'feed' && active() ? '第 ' + (index + 1) + ' 条' : '';
 }
 function counts() {
   $('count').textContent = $('panel-count').textContent = active()?.commentCount ?? '';
 }
 async function move(direction) {
-  if (loadingFeed) return;
+  if (screen !== 'feed' || loadingFeed) return;
   let target = index + direction;
   if (target < 0) return;
   if (target >= videos.length) {
@@ -45,17 +47,30 @@ async function move(direction) {
         if (!videos.some(v => v.id === item.id)) videos.push({...item, start});
       }
       feedNext = data.hasMore ? data.next : null;
+      if (screen !== 'feed') return;
       if (!videos.length) { message('还没有可播放的视频', () => move(1)); return; }
       if (target >= videos.length) { message(feedNext ? '请继续切换以加载下一页' : '已经是最后一条'); return; }
-    } catch (err) { message(err.message, () => move(direction)); return; }
+    } catch (err) { if (screen === 'feed') message(err.message, () => move(direction)); return; }
     finally { loadingFeed = false; nav(); }
   }
   index = target;
-  const v = active();
-  $('author').textContent = '@' + v.author.nickname;
+  showVideo(active());
+}
+function showVideo(v, resume = null) {
+  $('author').hidden = false; $('author').href = '#user/' + v.author.id;
+  const badge = document.createElement('span'); badge.className = 'avatar';
+  badge.textContent = Array.from(v.author.nickname)[0] || '·';
+  if (v.author.avatarUrl && v.author.avatarUrl !== '/images/default-avatar.png') {
+    const image = new Image(); image.alt = ''; image.className = 'avatar';
+    image.onload = () => badge.replaceChildren(image); image.src = v.author.avatarUrl;
+  }
+  $('author').replaceChildren(badge,'@' + v.author.nickname);
   $('caption').textContent = v.caption;
   nav(); counts(); message('');
-  playVideo(v);
+  if (resume && player.src === v.playbackUrl && player.readyState >= 1 && !player.error && Date.parse(v.playbackExpiresAt) > Date.now()) {
+    if (Math.abs(player.currentTime - resume.time) > 0.25) player.currentTime = Math.min(resume.time,player.duration || resume.time);
+    if (resume.playing) player.play().catch(() => {});
+  } else playVideo(v,false,resume);
   if (!$('panel').hidden) resetComments();
 }
 function feedPage(start) {
@@ -63,19 +78,20 @@ function feedPage(start) {
   return request('/videos/feed' + (q.size ? '?' + q : ''));
 }
 let playRevision = 0;
-async function playVideo(v, refresh = false) {
+async function playVideo(v, refresh = false, resume = null) {
   const rev = ++playRevision;
   try {
     if (refresh || Date.parse(v.playbackExpiresAt) <= Date.now()) {
       if (player.hasAttribute('src')) { player.removeAttribute('src'); player.load(); }
-      const page = await feedPage(v.start);
+      const fresh = await request('/videos/' + v.id + '/playback');
       if (rev !== playRevision) return;
-      const fresh = page.items.find(item => item.id === v.id);
-      if (!fresh) throw new Error('这个视频已不在当前推荐页，请切换视频');
-      v.playbackUrl = fresh.playbackUrl; v.playbackExpiresAt = fresh.playbackExpiresAt;
+      v.playbackUrl = fresh.url; v.playbackExpiresAt = fresh.expiresAt;
     }
     player.src = v.playbackUrl;
-    player.play().catch(() => {}); // 浏览器限制自动播放时，仍可用原生控件播放。
+    if (resume?.time) player.addEventListener('loadedmetadata',() => {
+      if (rev === playRevision) player.currentTime = Math.min(resume.time,player.duration || resume.time);
+    }, {once:true});
+    if (!resume || resume.playing) player.play().catch(() => {}); // 浏览器限制自动播放时，仍可用原生控件播放。
   } catch (err) { if (rev === playRevision) message(err.message, () => playVideo(v, true)); }
 }
 player.addEventListener('error', () => message('视频暂时无法播放', () => active() && playVideo(active(), true)));
@@ -83,7 +99,7 @@ player.addEventListener('loadeddata', () => message(''));
 $('media-retry').onclick = () => { const retry = retryAction; message(''); retry?.(); };
 let wheelAt = 0;
 document.querySelector('.stage').addEventListener('wheel', event => {
-  if (Math.abs(event.deltaY) < 24) return;
+  if (screen !== 'feed' || Math.abs(event.deltaY) < 24) return;
   event.preventDefault();
   if (Date.now() - wheelAt < 650) return;
   wheelAt = Date.now(); move(event.deltaY > 0 ? 1 : -1);
@@ -91,7 +107,7 @@ document.querySelector('.stage').addEventListener('wheel', event => {
 $('prev').onclick = () => move(-1);
 $('next').onclick = () => move(1);
 document.addEventListener('keydown', event => {
-  if (!$('submission').hidden || $('login').open || event.target.closest('#panel,input,textarea,button,video')) return;
+  if (screen !== 'feed' || $('login').open || event.target.closest('#panel,input,textarea,button,video')) return;
   if (['ArrowUp','ArrowDown'].includes(event.key)) { event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1); }
 });
 
@@ -135,6 +151,7 @@ function resetComments(refresh = false) {
       error:null, retry:false, pinned:null, scroll:0, needsCount:refresh});
   }
   view = panel.sorts.get(sort);
+  view.video = v;
   for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', String(sort === b.dataset.sort));
   $('content').value = drafts.get(v.id) || '';
   renderPanel(view); composer(); scrollBox.scrollTop = view.scroll;
@@ -163,7 +180,7 @@ async function readPage(target) {
     const data = await request(pathFor(target.id) + '?' + q);
     if (target.panel.sorts.get(target.sort) !== target) return;
     if (withCount) {
-      const video = videos.find(item => item.id === target.id);
+      const video = target.video;
       video.commentCount = data.commentCount;
       if (active() === video) counts();
       target.needsCount = false;
@@ -404,13 +421,15 @@ async function deleteComment(item, rootId) {
 }
 function commentNode(c, rootId = null) {
   const li = document.createElement('li'); li.className = 'comment'; li.dataset.id = c.id;
-  const avatar = document.createElement('span'); avatar.className = 'avatar';
+  const avatar = document.createElement('a'); avatar.className = 'avatar';
+  avatar.href = '#user/' + c.author.id; avatar.setAttribute('aria-label','查看' + c.author.nickname + '的主页');
   avatar.textContent = Array.from(c.author.nickname)[0] || '·';
   if (c.author.avatarUrl && c.author.avatarUrl !== '/images/default-avatar.png') {
     const img = new Image(); img.alt = ''; img.className = 'avatar';
-    img.onload = () => avatar.replaceWith(img); img.src = c.author.avatarUrl;
+    img.onload = () => avatar.replaceChildren(img); img.src = c.author.avatarUrl;
   }
-  const body = document.createElement('div'), name = document.createElement('strong');
+  const body = document.createElement('div'), name = document.createElement('a');
+  name.href = avatar.href; name.className = 'author-link';
   const text = document.createElement('p'), detail = document.createElement('small');
   name.textContent = c.author.nickname; text.textContent = c.content;
   detail.textContent = new Date(c.createdAt).toLocaleString('zh-CN') + (c.replyCount ? ' · ' + c.replyCount + ' 条回复' : '');
@@ -505,16 +524,25 @@ function setUser(value) {
   user = value;
   if (view) { renderRows(); syncLikes(view); }
   $('account').textContent = value?.nickname || '登录';
-  $('account').disabled = Boolean(value);
+  profiles.render();
+  $('nav-me').setAttribute('aria-pressed',String(!!value && (location.hash === '#user/' + value.id || location.hash.startsWith('#user/' + value.id + '/work/'))));
+  if (mineAfterLogin && value) {
+    mineAfterLogin = false; if ($('login').open) $('login').close(); location.hash = 'user/' + value.id;
+  }
 }
 function showLogin() {
   $('login-status').textContent = '';
   if (!$('login').open) $('login').showModal();
   $('login-form').elements.username.focus();
 }
-$('account').onclick = showLogin;
+function openMine() {
+  if (user) location.hash = 'user/' + user.id;
+  else { mineAfterLogin = true; showLogin(); }
+}
+$('account').onclick = openMine;
+$('nav-me').onclick = openMine;
 $('dismiss').onclick = () => $('login').close();
-$('login').onclose = () => { $('login-form').elements.password.value = ''; };
+$('login').onclose = () => { mineAfterLogin = false; $('login-form').elements.password.value = ''; };
 $('login-form').onsubmit = async event => {
   event.preventDefault();
   if ($('submit-login').disabled) return;
@@ -529,7 +557,8 @@ $('login-form').onsubmit = async event => {
   } catch (err) { $('login-status').textContent = err.message; }
   finally { $('submit-login').disabled = false; }
 };
-setupSubmission({
+const profiles = setupProfiles(request,() => user?.id);
+const submission = setupSubmission({
   signedIn:() => Boolean(user), login:showLogin,
   token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
   authError:err => {
@@ -545,4 +574,54 @@ const initialAuth = authRevision;
 request('/me').then(me => { if (authRevision === initialAuth) setUser(me); }).catch(err => {
   if (err.status === 401 && authRevision === initialAuth) setUser(null);
 });
-move(1);
+async function route(event) {
+  const hash = location.hash, match = /^#user\/([1-9]\d*)(?:\/work\/([1-9]\d*))?$/.exec(hash);
+  if (submission.busy() && screen === 'post' && hash !== '#post') { location.hash = 'post'; return; }
+  const nextScreen = match ? (match[2] ? 'work' : 'profile') : hash === '#post' ? 'post' : 'feed';
+  if (screen === nextScreen && (screen === 'feed' || screen === 'post')) return;
+  if (screen === 'feed' && active()) feedResume = {id:active().id,time:player.currentTime,playing:!player.paused};
+  const version = ++routeVersion;
+  ++playRevision;
+  profiles.leave();
+  if (!$('panel').hidden) openPanel(false);
+  player.pause(); screen = nextScreen; workVideo = null;
+  $('feed-screen').hidden = screen !== 'feed' && screen !== 'work';
+  $('profile-screen').hidden = screen !== 'profile';
+  submission.show(screen === 'post');
+  $('nav-feed').setAttribute('aria-pressed',String(screen === 'feed'));
+  $('nav-me').setAttribute('aria-pressed',String(match?.[1] === user?.id && !!user));
+  $('nav-post').setAttribute('aria-pressed',String(screen === 'post'));
+  $('back-profile').hidden = screen !== 'work';
+  $('player-heading').textContent = screen === 'work' ? '正在播放作品' : '为你推荐';
+  if (screen === 'profile') { profiles.open(match[1]); return; }
+  if (screen === 'post') return;
+  if (screen === 'feed') {
+    if (active()) showVideo(active(),feedResume?.id === active().id ? feedResume : null); else move(1);
+    return;
+  }
+  const [,uid,id] = match;
+  $('back-profile').href = '#user/' + uid;
+  if (event?.oldURL && new URL(event.oldURL).hash === '#user/' + uid)
+    history.replaceState({fromProfile:uid},'');
+  player.removeAttribute('src'); player.load();
+  $('author').hidden = true; $('caption').textContent = ''; nav(); counts(); message('正在加载作品…');
+  try {
+    const data = await request('/videos/' + id + '/playback');
+    if (version !== routeVersion) return;
+    if (data.author.id !== uid) throw new Error('作品不属于此主页');
+    workVideo = Object.assign(videos.find(v => v.id === id) || {}, {
+      id,caption:data.caption,author:data.author,commentCount:data.commentCount,
+      playbackUrl:data.url,playbackExpiresAt:data.expiresAt
+    });
+    showVideo(workVideo);
+  } catch (err) { if (version === routeVersion) message(err.message,() => route()); }
+}
+$('back-profile').onclick = event => {
+  if (history.state?.fromProfile && $('back-profile').hash === '#user/' + history.state.fromProfile) {
+    event.preventDefault(); history.back();
+  }
+};
+$('nav-feed').onclick = () => { location.hash = 'feed'; };
+$('nav-post').onclick = () => { location.hash = 'post'; };
+window.addEventListener('hashchange',route);
+route();

@@ -23,12 +23,12 @@ function upload(file,token,onProgress) {
 }
 
 export function setupSubmission({signedIn,login,token,authError,publish}) {
-  let file, url, fileId, ready = false, busy = false, resumePlayer = false;
+  let file, url, fileId, ready = false, busy = false;
   const preview = $('post-preview'), form = $('post-form'), status = $('post-status');
   function buttons() {
     $('post-send').disabled = busy || !ready || !$('post-caption').value.trim();
     $('post-send').textContent = busy ? '发布中…' : fileId ? '重试发布' : '发布作品';
-    for (const id of ['post-file','post-caption','post-clear','nav-feed']) $(id).disabled = busy;
+    for (const id of ['post-file','post-caption','post-clear','nav-feed','nav-me']) $(id).disabled = busy;
   }
   function clear() {
     preview.onloadedmetadata = preview.onerror = null;
@@ -39,21 +39,11 @@ export function setupSubmission({signedIn,login,token,authError,publish}) {
     buttons();
   }
   function showPost(show) {
-    if (busy) return;
     $('submission').hidden = !show;
-    $('feed-screen').hidden = show;
-    $('nav-feed').setAttribute('aria-pressed',String(!show));
-    $('nav-post').setAttribute('aria-pressed',String(show));
-    if (show) {
-      resumePlayer = !$('video').paused;
-      $('video').pause();
-    } else {
-      preview.pause();
-      if (resumePlayer) $('video').play().catch(()=>{});
-    }
+
+    if (!show) preview.pause();
   }
-  $('nav-post').onclick = () => { if ($('submission').hidden) showPost(true); };
-  $('nav-feed').onclick = () => { if (!$('submission').hidden) showPost(false); };
+
   $('post-file').onchange = event => {
     const selected = event.target.files[0]; clear();
     if (!selected) return;
@@ -104,4 +94,5 @@ export function setupSubmission({signedIn,login,token,authError,publish}) {
         : (fileId ? '文件已保留，可重试发布。' : '') + (err.message || '发布失败，请重试');
     } finally { busy = false; buttons(); }
   };
+  return {show:showPost, busy:() => busy};
 }

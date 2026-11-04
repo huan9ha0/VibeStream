@@ -1,0 +1,40 @@
+package com.vibestream.video.mapper;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Mapper
+public interface CreatorWorksMapper {
+    record Card(long id,String caption,LocalDateTime publishedAt,String bucket,String objectKey) {}
+    record Play(long authorId,String nickname,String caption,long commentCount,String bucket,String objectKey,String avatarBucket,String avatarKey) {}
+
+    @Select("SELECT COUNT(*) FROM app_user WHERE id=#{id} AND status=0")
+    boolean visibleUser(long id);
+
+    @Select("""
+        <script>
+        SELECT v.id,v.caption,v.published_at AS publishedAt,c.bucket,c.object_key AS objectKey
+        FROM video v JOIN media_file f ON f.id=v.video_file_id AND f.owner_id=v.author_id AND f.purpose=1 AND f.status=2
+        LEFT JOIN media_file c ON c.id=v.cover_file_id AND c.owner_id=v.author_id AND c.purpose=2 AND c.status=2
+        WHERE v.author_id=#{uid} AND v.status=0
+        <if test="last != null">
+        AND (v.published_at &lt; #{time} OR (v.published_at=#{time} AND v.id &lt; #{last}))
+        </if>
+        ORDER BY v.published_at DESC,v.id DESC LIMIT 13
+        </script>
+        """)
+    List<Card> cards(@Param("uid")long uid,@Param("time")LocalDateTime time,@Param("last")Long last);
+
+    @Select("""
+        SELECT u.id AS authorId,u.nickname,v.caption,v.comment_count AS commentCount,f.bucket,f.object_key AS objectKey,
+               a.bucket AS avatarBucket,a.object_key AS avatarKey
+        FROM video v JOIN app_user u ON u.id=v.author_id AND u.status=0
+        JOIN media_file f ON f.id=v.video_file_id AND f.owner_id=v.author_id AND f.purpose=1 AND f.status=2
+        LEFT JOIN media_file a ON a.id=u.avatar_file_id AND a.owner_id=u.id AND a.purpose=3 AND a.status=2
+        WHERE v.id=#{id} AND v.status=0
+        """)
+    Play playable(long id);
+}
