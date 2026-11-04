@@ -27,6 +27,15 @@ public class FollowService {
 
     @Transactional
     public void setFollowing(Long targetUserId, boolean following) {
+        setRelation(targetUserId, following, false);
+    }
+
+    @Transactional
+    public void removeFollower(Long followerUserId) {
+        setRelation(followerUserId, false, true);
+    }
+
+    private void setRelation(Long targetUserId, boolean following, boolean reverse) {
         validateUserId(targetUserId);
         Long currentUserId = StpUtil.getLoginIdAsLong();
         if (following && currentUserId.equals(targetUserId)) {
@@ -58,7 +67,8 @@ public class FollowService {
             followMapper.insert(currentUserId, targetUserId);
         } else {
             // 允许对停用目标清理历史关系；重复 DELETE 也保持成功。
-            followMapper.delete(currentUserId, targetUserId);
+            followMapper.delete(reverse ? targetUserId : currentUserId,
+                    reverse ? currentUserId : targetUserId);
         }
     }
 

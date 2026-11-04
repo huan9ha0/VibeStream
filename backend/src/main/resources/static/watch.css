@@ -22,3 +22,21 @@ form label{display:block;font-size:.9rem}textarea,input{display:block;width:100%
 #video-favorite[aria-pressed=true]{color:#ffce66}#video-favorite-status:empty{display:none}
 
 #video-follow{margin-left:.65rem}#video-follow[aria-pressed=true],#profile-follow[aria-pressed=true]{color:var(--muted);background:#eeeef2}
+
+/* 关注与粉丝名单 */
+.relation-dialog{padding:0;width:min(460px,94vw);max-height:min(720px,88vh);overflow:hidden;color:#262630}
+.relation-box{display:flex;flex-direction:column;max-height:min(720px,88vh);min-height:16rem}
+.relation-head{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:1rem 1.2rem;border-bottom:1px solid #eeeef3;background:#fff}
+.relation-head h2{margin:0;font-size:1.1rem}.relation-close{padding:.4rem .7rem}
+.relation-status{min-height:1.5rem;margin:0;padding:.55rem 1.2rem;color:var(--muted,#626273);font-size:.9rem}
+.relation-items{overflow:auto;list-style:none;padding:0 1.2rem;margin:0;flex:1}
+.relation-row{display:flex;align-items:center;gap:.7rem;padding:.7rem 0;border-bottom:1px solid #eeeef3;min-width:0}
+.relation-avatar{display:grid;place-items:center;flex:none;width:2.7rem;height:2.7rem;overflow:hidden;border-radius:50%;background:#f6e6ea;color:#953b57;text-decoration:none;font-size:1.05rem}
+.relation-avatar img{width:100%;height:100%;object-fit:cover}
+.relation-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none;font-weight:600}
+.relation-name:hover{text-decoration:underline}.relation-action,.relation-remove{white-space:nowrap;padding:.4rem .65rem;font-size:.82rem}
+.relation-primary{background:var(--pink,#c62352);color:#fff}.relation-mutual{color:var(--muted,#626273);font-size:.8rem;white-space:nowrap}
+.relation-remove{background:transparent;color:var(--muted,#626273)}.relation-remove:hover{color:#a22849;background:#fff1f4}
+.relation-more{margin:.6rem 1.2rem 1rem}.relation-more[hidden]{display:none}
+@media(max-width:480px){.relation-row{gap:.45rem}.relation-avatar{width:2.4rem;height:2.4rem}.relation-action,.relation-remove{padding:.38rem .5rem}}
+#following-count:disabled,#follower-count:disabled{background:transparent;color:inherit;opacity:1;cursor:default}

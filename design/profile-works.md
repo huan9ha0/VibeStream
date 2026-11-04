@@ -4,7 +4,7 @@
 
 | 请求 | 用途 |
 |---|---|
-| `GET /api/v1/users/{userId}` | `data` 包含 `nickname, avatarUrl, bio, workCount`。没有头像时页面用昵称首字。 |
+| `GET /api/v1/users/{userId}` | `data` 包含 `nickname, avatarUrl, bio, workCount, followingCount, followerCount`。没有头像时页面用昵称首字。 |
 | `GET /api/v1/users/{userId}/videos` | `items` 每页最多 12 条，每条只含 `id, caption, coverUrl, publishedAt`。没有自定义封面时使用站点占位图。 |
 | `GET /api/v1/videos/{videoId}/playback` | 点击作品时获取 `url, expiresAt, caption, author: {id,nickname,avatarUrl}, commentCount, likeCount, publishedAt`，直接进入带评论面板的播放器。 |
 

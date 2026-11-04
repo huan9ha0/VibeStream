@@ -1,5 +1,5 @@
 // 两个按钮按作者共享状态，同一作者只允许一次在途写入。
-export function setupFollows({ownId,login,request,token,authError}) {
+export function setupFollows({ownId,login,request,token,authError,changed}) {
   const states = new Map();
   const controls = {};
   for (const place of ['video','profile']) {
@@ -42,6 +42,7 @@ export function setupFollows({ownId,login,request,token,authError}) {
       const csrf = await token();
       if (states.get(id) !== state) return;
       await request(path(id),{method:before ? 'DELETE' : 'PUT',headers:{'X-CSRF-Token':csrf}});
+      if (states.get(id) === state) changed(id,state.following);
     } catch (err) {
       state.following = before; state.error = err.message || '关注操作失败，请重试';
       if (states.get(id) === state) authError(err);
@@ -57,5 +58,8 @@ export function setupFollows({ownId,login,request,token,authError}) {
     states.set(id,typeof following === 'boolean' ? {following} : {error:'关注状态读取失败'});
     render();
   }
-  return {show,seed,reset() { states.clear(); render(); }};
+  function updated(id,following) {
+    states.set(id,{following}); render();
+  }
+  return {show,seed,updated,reset() { states.clear(); render(); }};
 }

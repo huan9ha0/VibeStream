@@ -5,9 +5,60 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import java.time.LocalDateTime;
+import java.util.List;
 
 @Mapper
 public interface FollowMapper {
+
+    record ListRow(Long id, String nickname, String bucket, String objectKey,
+                   LocalDateTime relatedAt, Boolean following) {}
+
+    @Select("""
+            <script>
+            SELECT u.id, u.nickname, a.bucket, a.object_key AS objectKey,
+                   r.created_at AS relatedAt, CAST(NULL AS UNSIGNED) AS following
+            FROM user_follow r
+            JOIN app_user u ON u.id = r.followee_id AND u.status = 0
+            LEFT JOIN media_file a ON a.id = u.avatar_file_id AND a.owner_id = u.id
+                 AND a.purpose = 3 AND a.status = 2
+            WHERE r.follower_id = #{userId}
+            <if test="lastRelatedAt != null">
+              AND (r.created_at &lt; #{lastRelatedAt}
+                   OR (r.created_at = #{lastRelatedAt} AND r.followee_id &lt; #{lastId}))
+            </if>
+            ORDER BY r.created_at DESC, r.followee_id DESC
+            LIMIT #{rows}
+            </script>
+            """)
+    List<ListRow> listFollowing(@Param("userId") Long userId,
+                                @Param("lastRelatedAt") LocalDateTime lastRelatedAt,
+                                @Param("lastId") Long lastId,
+                                @Param("rows") int rows);
+
+    @Select("""
+            <script>
+            SELECT u.id, u.nickname, a.bucket, a.object_key AS objectKey,
+                   r.created_at AS relatedAt,
+                   EXISTS(SELECT 1 FROM user_follow back
+                          WHERE back.follower_id = #{userId} AND back.followee_id = u.id) AS following
+            FROM user_follow r
+            JOIN app_user u ON u.id = r.follower_id AND u.status = 0
+            LEFT JOIN media_file a ON a.id = u.avatar_file_id AND a.owner_id = u.id
+                 AND a.purpose = 3 AND a.status = 2
+            WHERE r.followee_id = #{userId}
+            <if test="lastRelatedAt != null">
+              AND (r.created_at &lt; #{lastRelatedAt}
+                   OR (r.created_at = #{lastRelatedAt} AND r.follower_id &lt; #{lastId}))
+            </if>
+            ORDER BY r.created_at DESC, r.follower_id DESC
+            LIMIT #{rows}
+            </script>
+            """)
+    List<ListRow> listFollowers(@Param("userId") Long userId,
+                                @Param("lastRelatedAt") LocalDateTime lastRelatedAt,
+                                @Param("lastId") Long lastId,
+                                @Param("rows") int rows);
 
     @Select("SELECT status FROM app_user WHERE id = #{userId} FOR SHARE")
     Integer lockUserStatus(@Param("userId") Long userId);

@@ -163,14 +163,14 @@ content 去首尾空白后 1–300 码点。replyToCommentId 不传或为 null �
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| GET /me/following | 本人 | cursor?、limit? | 用户关系分页列表 |
-| GET /me/followers | 本人 | cursor?、limit? | 用户关系分页列表 |
+| GET /me/following | 本人 | lastRelatedAt?、lastId?（一起传） | 最多 12 人，按关系建立时间、对方 ID 倒序 |
+| GET /me/followers | 本人 | lastRelatedAt?、lastId?（一起传） | 最多 12 人，按关系建立时间、对方 ID 倒序 |
 | GET /me/following/{userId} | 本人 | 目标用户ID | {following: boolean} |
 | PUT /me/following/{userId} | 本人+CSRF | 目标用户ID，无请求体 | 204，无响应体 |
 | DELETE /me/following/{userId} | 本人+CSRF | 目标用户ID，无请求体 | 204，无响应体 |
-| DELETE /me/followers/{userId} | 本人+CSRF | 要移除的粉丝ID，无请求体 | RelationResult |
+| DELETE /me/followers/{userId} | 本人+CSRF | 要移除的粉丝ID，无请求体 | 204，无响应体 |
 
-移除粉丝的计划响应 RelationResult = `{userId, following, followedBy, followingCount, followerCount}`；两个数量均属于当前登录用户，两个布尔值均从当前登录用户视角表达。回关复用 PUT，互关由 following && followedBy 得出。
+两份名单只返回仍可访问的用户。卡片字段为 id、nickname、avatarUrl；粉丝项额外返回 following，决定是否显示「回关」。回关复用 PUT 关注接口。
 
 关注自己返回 422 `CANNOT_FOLLOW_SELF`，目标不存在返回 404 `USER_NOT_FOUND`，新增关注停用账号返回 409 `USER_UNAVAILABLE`。取消关系允许清除停用账号的历史关系。
 
@@ -209,7 +209,7 @@ RustFS 直接返回的错误不是上述 JSON。播放器加载失败先区分�
 | 切换视频 | 暂停旧视频、取消旧面板请求；响应按 videoId 匹配，迟到响应不覆盖当前视频 |
 | 登录 | GET csrf → POST login → 更新当前用户、重取需要个人状态的页面数据 |
 | 进入主页 | GET me 或 GET users/{id} → GET users/{id}/videos；喜欢/收藏只在本人选中标签时读取 |
-| 查看关注/粉丝 | GET me 获取数量 + 对应列表；切换标签重新获取/使用该标签游标 |
+| 查看关注/粉丝 | GET users/{id} 同时返回 followingCount、followerCount；本人点击数字时读取相应名单 |
 | 修改头像资料 | 本地预览 → PATCH me 一次提交资料和头像；保存成功后更新各处本人头像 |
 | 投稿 | 本地预览 → POST media/uploads(VIDEO) → POST videos → 跳转作品详情/本人作品 |
 | 点赞/关注 | 可乐观更新；同一资源同一操作一次只允许一个在途请求，失败回滚或重取状态 |

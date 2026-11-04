@@ -1,3 +1,4 @@
+import {setupRelationLists} from './relation-lists.js';
 import {setupFollows} from './follow.js';
 import {setupVideoLikes} from './video-likes.js';
 import {setupProfiles} from './profile.js';
@@ -525,7 +526,7 @@ function setUser(value) {
   for (const panel of panels.values()) panel.states.clear();
   const changedAccount = user?.id !== value?.id;
   user = value;
-  if (changedAccount) { follows.reset(); videoLikes.reset(); }
+  if (changedAccount) { relationLists.reset(); follows.reset(); videoLikes.reset(); }
   syncVideoLikes();
   if (view) { renderRows(); syncLikes(view); }
   $('account').textContent = value?.nickname || '登录';
@@ -562,7 +563,21 @@ $('login-form').onsubmit = async event => {
   } catch (err) { $('login-status').textContent = err.message; }
   finally { $('submit-login').disabled = false; }
 };
+const relationLists = setupRelationLists({
+  request, ownId:() => user?.id,
+  token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  authError:err => {
+    if (err.code === 'CSRF_INVALID') csrf = null;
+    if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
+  },
+  followChanged:(id,following) => {
+    follows.updated(id,following);
+    profiles.relationsChanged(id);
+  },
+  removed:id => profiles.relationsChanged(id)
+});
 const follows = setupFollows({
+  changed:id => profiles.relationsChanged(id),
   ownId:() => user?.id, login:showLogin, request,
   token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
   authError:err => {
@@ -572,6 +587,7 @@ const follows = setupFollows({
 });
 const profiles = setupProfiles(request,() => user?.id, {
   token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  openRelations:kind => relationLists.open(kind),
   showFollow:id => follows.show('profile',id),
   onUpdate:profile => {
     if (!user) return;
@@ -623,6 +639,7 @@ async function route(event) {
   const version = ++routeVersion;
   ++playRevision;
   follows.show('video',null); follows.show('profile',null);
+  relationLists.reset();
   profiles.leave();
   if (!$('panel').hidden) openPanel(false);
   player.pause(); screen = nextScreen; workVideo = null; videoLikes.render();

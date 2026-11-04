@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 
 // 仅在当前页面记住最近访问的主页，返回作品网格时不用重新请求前几页。
-export function setupProfiles(request, ownId, {token, onUpdate, authError, showFollow} = {}) {
+export function setupProfiles(request, ownId, {token, onUpdate, authError, showFollow, openRelations} = {}) {
   const cache = new Map(), scroller = $('works-scroll');
   let selected, shownAvatar, previewUrl, editing, profileSaving = false;
   let myLikes = newList(), myFavorites = newList();
@@ -45,6 +45,9 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
     $('profile-info').hidden = !profile;
     if (profile) {
       avatar(profile);
+      $('following-count').textContent = '关注 ' + profile.followingCount;
+      $('follower-count').textContent = '粉丝 ' + profile.followerCount;
+      $('following-count').disabled = $('follower-count').disabled = !mine;
       $('profile-name').textContent = profile.nickname;
       $('profile-bio').textContent = profile.bio || '还没有填写个人简介';
     }
@@ -137,7 +140,7 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
     try {
       const csrf = await token();
       const result = await request('/me', {method:'PATCH', headers:{'X-CSRF-Token':csrf}, body:form});
-      s.profile = {...current, nickname:result.nickname, bio:result.bio, avatarUrl:result.avatarUrl};
+      s.profile = {...s.profile, nickname:result.nickname, bio:result.bio, avatarUrl:result.avatarUrl};
       if (ownId() === s.id) onUpdate?.(result);
       if (selected === s) { shownAvatar = null; render(); }
       if (editing === edit) closeEditor();
@@ -149,12 +152,26 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
       save.disabled = false;
     }
   };
+  function relationsChanged(otherId) {
+    for (const id of [ownId(),otherId]) {
+      const s = cache.get(id);
+      if (!s) continue;
+      s.countsDirty = true;
+      if (selected === s) info(s);
+    }
+  }
   async function info(s) {
     if (s.infoBusy) return;
-    s.infoBusy = true; s.infoError = ''; if (selected === s) render();
+    s.infoBusy = true; s.countsDirty = false; s.infoError = ''; if (selected === s) render();
     try { s.profile = await request('/users/' + s.id); }
     catch (err) { s.infoError = err.message; }
-    finally { s.infoBusy = false; if (selected === s) render(); }
+    finally {
+      s.infoBusy = false;
+      if (selected === s) {
+        render();
+        if (s.countsDirty) info(s);
+      }
+    }
   }
   function newList() {
     return {items:new Map(),scroll:0,loaded:false,busy:false,next:null,error:'',hidden:new Set()};
@@ -241,13 +258,15 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError, showF
     cache.delete(id); cache.set(id,s); if (cache.size > 4) cache.delete(cache.keys().next().value);
     selected = s;
     showList(s);
-    if (!s.profile && !s.infoError) info(s);
+    if (s.countsDirty || (!s.profile && !s.infoError)) info(s);
   }
+  $('following-count').onclick = () => { if (selected?.id === ownId()) openRelations('following'); };
+  $('follower-count').onclick = () => { if (selected?.id === ownId()) openRelations('followers'); };
   $('info-retry').onclick = () => { if (selected) info(selected); };
   $('works-more').onclick = () => { if (selected) page(selected); };
   $('tab-works').onclick = () => switchTab('works');
   $('tab-liked').onclick = () => switchTab('liked');
   $('tab-favorites').onclick = () => switchTab('favorites');
   $('own-post').onclick = () => { location.hash = 'post'; };
-  return {open,leave,render,authChanged,recordLike,recordFavorite};
+  return {open,leave,render,authChanged,recordLike,recordFavorite,relationsChanged};
 }
