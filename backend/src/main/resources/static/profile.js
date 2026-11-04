@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 export function setupProfiles(request, ownId, {token, onUpdate, authError} = {}) {
   const cache = new Map(), scroller = $('works-scroll');
   let selected, shownAvatar, previewUrl, editing, profileSaving = false;
+  let myLikes = newList();
   function avatar(profile) {
     if (shownAvatar === profile) return;
     shownAvatar = profile;
@@ -24,8 +25,12 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
     }
     const caption = document.createElement('strong'), date = document.createElement('small');
     caption.textContent = item.caption;
-    date.textContent = new Date(item.publishedAt).toLocaleDateString('zh-CN');
-    link.append(cover,caption,date); return link;
+    const publishedAt = item.publishedAt ? new Date(item.publishedAt) : null;
+    if (publishedAt && !Number.isNaN(publishedAt.getTime())) {
+      date.textContent = publishedAt.toLocaleDateString('zh-CN');
+      link.append(cover,caption,date);
+    } else link.append(cover,caption);
+    return link;
   }
   function render() {
     if (!selected) return;
@@ -150,7 +155,7 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
     finally { s.infoBusy = false; if (selected === s) render(); }
   }
   function newList() {
-    return {items:new Map(),scroll:0,loaded:false,busy:false,next:null,error:''};
+    return {items:new Map(),scroll:0,loaded:false,busy:false,next:null,error:'',hidden:new Set()};
   }
   async function page(s) {
     const tab = s.tab, list = s[tab], liked = tab === 'liked';
@@ -162,6 +167,7 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
       const data = await request(path + (params.size ? '?' + params : ''));
       if (s[tab] !== list) return; // 切换账号后，丢弃旧会话的响应。
       for (const item of data.items) {
+        if (liked && list.hidden.has(item.id)) continue;
         if (list.items.has(item.id)) continue;
         list.items.set(item.id,item);
         if (selected === s && s.tab === tab) $('works-grid').append(card(item));
@@ -189,14 +195,31 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
     showList(selected);
   }
   function authChanged() {
+    myLikes = newList();
     for (const s of cache.values()) {
-      s.liked = newList();
+      s.liked = s.id === ownId() ? myLikes : null;
       if (s.tab === 'liked') {
         s.tab = 'works';
         if (selected === s) showList(s);
       }
     }
     render();
+  }
+  function recordLike(video, liked) {
+    if (!ownId()) return;
+    const list = myLikes, id = video.id;
+    const previous = list.items.get(id);
+    list.items.delete(id);
+    if (liked) {
+      list.hidden.delete(id);
+      const item = {id,authorId:video.author.id,caption:video.caption,
+        publishedAt:video.publishedAt,coverUrl:video.coverUrl ?? previous?.coverUrl};
+      list.items = new Map([[id,item],...list.items]);
+    } else list.hidden.add(id);
+    if (selected?.tab === 'liked' && selected.liked === list) {
+      list.scroll = scroller.scrollTop;
+      showList(selected);
+    }
   }
   function leave() {
     if (selected) selected[selected.tab].scroll = scroller.scrollTop;
@@ -205,7 +228,7 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
   }
   function open(id) {
     leave();
-    const s = cache.get(id) || {id,tab:'works',works:newList(),liked:newList()};
+    const s = cache.get(id) || {id,tab:'works',works:newList(),liked:id === ownId() ? myLikes : null};
     cache.delete(id); cache.set(id,s); if (cache.size > 4) cache.delete(cache.keys().next().value);
     selected = s;
     showList(s);
@@ -216,5 +239,5 @@ export function setupProfiles(request, ownId, {token, onUpdate, authError} = {})
   $('tab-works').onclick = () => switchTab('works');
   $('tab-liked').onclick = () => switchTab('liked');
   $('own-post').onclick = () => { location.hash = 'post'; };
-  return {open,leave,render,authChanged};
+  return {open,leave,render,authChanged,recordLike};
 }

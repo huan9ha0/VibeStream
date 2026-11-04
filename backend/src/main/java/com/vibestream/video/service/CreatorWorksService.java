@@ -21,7 +21,7 @@ public class CreatorWorksService {
     public record Next(Instant lastPublishedAt,String lastId) {}
     public record Page(List<Card> items,Next next) {}
     public record Author(String id,String nickname,String avatarUrl) {}
-    public record Playback(String url,Instant expiresAt,String caption,Author author,long commentCount) {}
+    public record Playback(String url,Instant expiresAt,String caption,Author author,long commentCount,long likeCount,Instant publishedAt) {}
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Page list(long uid,Instant time,Long last) {
@@ -77,6 +77,6 @@ public class CreatorWorksService {
         var signed=media.createReadUrl(row.bucket(),row.objectKey());
         String avatar=row.avatarBucket()==null ? null : media.createReadUrl(row.avatarBucket(),row.avatarKey()).url();
         return new Playback(signed.url(),signed.expiresAt(),row.caption(),
-                new Author(Long.toString(row.authorId()),row.nickname(),avatar),row.commentCount());
+                new Author(Long.toString(row.authorId()),row.nickname(),avatar),row.commentCount(),row.likeCount(),row.publishedAt().toInstant(ZoneOffset.UTC));
     }
 }

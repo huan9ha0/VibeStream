@@ -30,7 +30,7 @@ public interface CreatorWorksMapper {
         """)
     List<LikedRow> likedCards(@Param("uid") long uid,@Param("time") LocalDateTime time,@Param("last") Long last);
 
-    record Play(long authorId,String nickname,String caption,long commentCount,String bucket,String objectKey,String avatarBucket,String avatarKey) {}
+    record Play(long authorId,String nickname,String caption,long commentCount,long likeCount,LocalDateTime publishedAt,String bucket,String objectKey,String avatarBucket,String avatarKey) {}
 
     @Select("SELECT COUNT(*) FROM app_user WHERE id=#{id} AND status=0")
     boolean visibleUser(long id);
@@ -50,7 +50,8 @@ public interface CreatorWorksMapper {
     List<Card> cards(@Param("uid")long uid,@Param("time")LocalDateTime time,@Param("last")Long last);
 
     @Select("""
-        SELECT u.id AS authorId,u.nickname,v.caption,v.comment_count AS commentCount,f.bucket,f.object_key AS objectKey,
+        SELECT u.id AS authorId,u.nickname,v.caption,v.comment_count AS commentCount,v.like_count AS likeCount,
+               v.published_at AS publishedAt,f.bucket,f.object_key AS objectKey,
                a.bucket AS avatarBucket,a.object_key AS avatarKey
         FROM video v JOIN app_user u ON u.id=v.author_id AND u.status=0
         JOIN media_file f ON f.id=v.video_file_id AND f.owner_id=v.author_id AND f.purpose=1 AND f.status=2

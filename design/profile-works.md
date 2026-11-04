@@ -6,7 +6,7 @@
 |---|---|
 | `GET /api/v1/users/{userId}` | `data` 包含 `nickname, avatarUrl, bio, workCount`。没有头像时页面用昵称首字。 |
 | `GET /api/v1/users/{userId}/videos` | `items` 每页最多 12 条，每条只含 `id, caption, coverUrl, publishedAt`。没有自定义封面时使用站点占位图。 |
-| `GET /api/v1/videos/{videoId}/playback` | 点击作品时获取 `url, expiresAt, caption, author: {id,nickname,avatarUrl}, commentCount`，直接进入带评论面板的播放器。 |
+| `GET /api/v1/videos/{videoId}/playback` | 点击作品时获取 `url, expiresAt, caption, author: {id,nickname,avatarUrl}, commentCount, likeCount, publishedAt`，直接进入带评论面板的播放器。 |
 
 作品按发布时间、ID 倒序。下一页把 `next` 返回的 `lastPublishedAt` 和 `lastId` 一起带回；`next=null` 表示结束。没有作品时返回空数组；不可用用户或点播已下架作品返回 404。
 
@@ -25,3 +25,5 @@
 只有本人主页有「喜欢」入口。选中后请求 `GET /api/v1/me/liked-videos`，后端从登录会话取用户 ID。每次最多 12 条，按点赞时间、视频 ID 倒序，只列仍可播放的作品。
 
 卡片返回 `id, authorId, caption, coverUrl, publishedAt`，播放地址在点开视频时获取。有下一页时将 `next` 中的 `lastLikedAt, lastId` 原样带回。列表读取已落库的点赞关系，刚被接收的点赞可能暂时看不到。
+
+推荐页和作品点播共用视频爱心。点赞或取消时，页面数字立即加一或减一。接口返回 202 后，同一页面内的「我的喜欢」随之更新；请求失败则恢复爱心和数字，可点击重试。刷新页面后重新读已落库的状态。

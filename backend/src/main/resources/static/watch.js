@@ -1,3 +1,4 @@
+import {setupVideoLikes} from './video-likes.js';
 import {setupProfiles} from './profile.js';
 import {setupSubmission} from './submission.js';
 const $ = id => document.getElementById(id);
@@ -66,7 +67,7 @@ function showVideo(v, resume = null) {
   }
   $('author').replaceChildren(badge,'@' + v.author.nickname);
   $('caption').textContent = v.caption;
-  nav(); counts(); message('');
+  nav(); counts(); message(''); syncVideoLikes();
   if (resume && player.src === v.playbackUrl && player.readyState >= 1 && !player.error && Date.parse(v.playbackExpiresAt) > Date.now()) {
     if (Math.abs(player.currentTime - resume.time) > 0.25) player.currentTime = Math.min(resume.time,player.duration || resume.time);
     if (resume.playing) player.play().catch(() => {});
@@ -523,6 +524,8 @@ function setUser(value) {
   for (const panel of panels.values()) panel.states.clear();
   const changedAccount = user?.id !== value?.id;
   user = value;
+  if (changedAccount) videoLikes.reset();
+  syncVideoLikes();
   if (view) { renderRows(); syncLikes(view); }
   $('account').textContent = value?.nickname || '登录';
   if (changedAccount) profiles.authChanged(); else profiles.render();
@@ -582,6 +585,18 @@ const submission = setupSubmission({
 if (new URLSearchParams(location.search).get('published') === '1') {
   $('published-note').hidden = false; history.replaceState(null,'','/index.html');
 }
+const videoLikes = setupVideoLikes({
+  active, signedIn:() => !!user, login:showLogin, request,
+  token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  authError:err => {
+    if (err.code === 'CSRF_INVALID') csrf = null;
+    if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
+  },
+  accepted:(video,liked) => profiles.recordLike(video,liked)
+});
+function syncVideoLikes() {
+  videoLikes.show(screen === 'feed' ? videos.slice(index,index+5) : [active()].filter(Boolean));
+}
 const initialAuth = authRevision;
 request('/me').then(me => { if (authRevision === initialAuth) setUser(me); }).catch(err => {
   if (err.status === 401 && authRevision === initialAuth) setUser(null);
@@ -596,7 +611,7 @@ async function route(event) {
   ++playRevision;
   profiles.leave();
   if (!$('panel').hidden) openPanel(false);
-  player.pause(); screen = nextScreen; workVideo = null;
+  player.pause(); screen = nextScreen; workVideo = null; videoLikes.render();
   $('feed-screen').hidden = screen !== 'feed' && screen !== 'work';
   $('profile-screen').hidden = screen !== 'profile';
   submission.show(screen === 'post');
@@ -623,7 +638,7 @@ async function route(event) {
     if (version !== routeVersion) return;
     if (data.author.id !== uid) throw new Error('作品不属于此主页');
     workVideo = Object.assign(videos.find(v => v.id === id) || {}, {
-      id,caption:data.caption,author:data.author,commentCount:data.commentCount,
+      id,caption:data.caption,author:data.author,commentCount:data.commentCount,likeCount:data.likeCount,publishedAt:data.publishedAt,
       playbackUrl:data.url,playbackExpiresAt:data.expiresAt
     });
     showVideo(workVideo);
