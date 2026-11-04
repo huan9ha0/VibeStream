@@ -107,20 +107,20 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 | GET /videos/{videoId} | 游客 | videoId | 作品信息 |
 | GET /users/{userId}/videos | 游客 | userId、lastPublishedAt?、lastId? | 每页最多 12 个公开作品，仅卡片信息和下一页位置 |
 | GET /me/liked-videos | 本人 | lastLikedAt?、lastId?（一起传） | 每页最多 12 条；按点赞时间、视频 ID 倒序，见[我的喜欢](profile-works.md#我的喜欢) |
-| GET /me/favorite-videos | 本人 | cursor?、limit? | 视频分页列表，按收藏时间倒序 |
+| GET /me/favorite-videos | 本人 | lastFavoritedAt?、lastId?（一起传） | 每页最多 12 条，按收藏时间、视频 ID 倒序 |
 | GET /videos/{videoId}/playback | 游客 | videoId | 播放地址、有效期、作者、文案和评论数；[主页契约](profile-works.md) |
 | POST /videos | 本人+CSRF | {videoFileId, caption} | 201；相同作品重试返回 200，均无响应体 |
 | DELETE /videos/{videoId} | 作者+CSRF | videoId | {videoId, deleted: true} |
 | PUT /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: true, likeCount} |
 | DELETE /videos/{videoId}/like | 本人+CSRF | videoId，无请求体 | {videoId, liked: false, likeCount} |
-| PUT /videos/{videoId}/favorite | 本人+CSRF | videoId，无请求体 | {videoId, favorited: true, favoriteCount} |
-| DELETE /videos/{videoId}/favorite | 本人+CSRF | videoId，无请求体 | {videoId, favorited: false, favoriteCount} |
+| PUT /videos/{videoId}/favorite | 本人+CSRF | videoId，无请求体 | 204，无响应体 |
+| DELETE /videos/{videoId}/favorite | 本人+CSRF | videoId，无请求体 | 204，无响应体 |
 
 caption 去除首尾空白后 1–300 码点。videoFileId 必须是本人就绪 VIDEO 文件。第一版建议使用默认封面，暂不增加用户上传封面和自动提取流程；这是待审阅的实现简化，cover_file_id 保留可空，不修改表结构。
 
 播放地址有效期建议 10 分钟，返回 expiresAt，具体值可配置。签发前检查作品仍公开及媒体可用，不要求每次向对象存储执行 HEAD。签名成功不代表 RustFS 一定可达；前端还需处理媒体加载失败。
 
-点赞/收藏接口表达目标状态，重复 PUT 不重复加计数，重复 DELETE 不重复减计数，成功返回提交时的实际状态。第一版不能点赞/收藏已删除视频，包括取消接口均返回 404 `VIDEO_NOT_FOUND`；客户端移除该作品，历史关系由后台清理。删除作品只检查作者权限；重复删除自己的已删除作品仍成功，不存在或访问他人作品的删除统一返回 404。
+点赞/收藏接口表达目标状态，重复 PUT 不重复加计数，重复 DELETE 不重复减计数，视频点赞返回 202 表示已接收，视频收藏在事务提交后返回 204。第一版不能点赞/收藏已删除视频，包括取消接口均返回 404 `VIDEO_NOT_FOUND`；客户端移除该作品，历史关系由后台清理。删除作品只检查作者权限；重复删除自己的已删除作品仍成功，不存在或访问他人作品的删除统一返回 404。
 
 投稿重试按 videoFileId 唯一关联处理：本人同文件、相同规范化文案且作品仍公开，返回 200；文案不同或作品已删除返回 409 `MEDIA_ALREADY_PUBLISHED`。并发请求由文件锁与唯一约束兜底。已有作品检查先于“文件必须就绪”，否则成功重试会被已关联状态误拒绝。
 

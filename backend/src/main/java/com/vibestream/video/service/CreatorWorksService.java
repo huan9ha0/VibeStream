@@ -39,21 +39,30 @@ public class CreatorWorksService {
         return new Page(items,next);
     }
 
-    public record LikedCard(String id,String authorId,String caption,Instant publishedAt,String coverUrl) {}
+    public record LibraryCard(String id,String authorId,String caption,Instant publishedAt,String coverUrl) {}
     public record LikedNext(Instant lastLikedAt,String lastId) {}
-    public record LikedPage(List<LikedCard> items,LikedNext next) {}
+    public record FavoriteNext(Instant lastFavoritedAt,String lastId) {}
+    public record LikedPage(List<LibraryCard> items,LikedNext next) {}
+    public record FavoritePage(List<LibraryCard> items,FavoriteNext next) {}
 
     public LikedPage likedVideos(long viewerId,Instant time,Long last) {
-        var rows = works.likedCards(viewerId,pageBoundary(time,last),last);
-        var items = rows.stream().limit(PAGE_SIZE).map(row -> new LikedCard(
+        var rows = works.libraryCards(viewerId,pageBoundary(time,last),last,false);
+        var tail = rows.size() > PAGE_SIZE ? rows.get(PAGE_SIZE - 1) : null;
+        return new LikedPage(libraryCards(rows),tail == null ? null :
+                new LikedNext(tail.relatedAt().toInstant(ZoneOffset.UTC),Long.toString(tail.id())));
+    }
+
+    public FavoritePage favoriteVideos(long viewerId,Instant time,Long last) {
+        var rows = works.libraryCards(viewerId,pageBoundary(time,last),last,true);
+        var tail = rows.size() > PAGE_SIZE ? rows.get(PAGE_SIZE - 1) : null;
+        return new FavoritePage(libraryCards(rows),tail == null ? null :
+                new FavoriteNext(tail.relatedAt().toInstant(ZoneOffset.UTC),Long.toString(tail.id())));
+    }
+
+    private List<LibraryCard> libraryCards(List<CreatorWorksMapper.LibraryRow> rows) {
+        return rows.stream().limit(PAGE_SIZE).map(row -> new LibraryCard(
                 Long.toString(row.id()),Long.toString(row.authorId()),row.caption(),
                 row.publishedAt().toInstant(ZoneOffset.UTC),coverUrl(row.bucket(),row.objectKey()))).toList();
-        LikedNext next = null;
-        if (rows.size() > PAGE_SIZE) {
-            var tail = rows.get(PAGE_SIZE - 1);
-            next = new LikedNext(tail.likedAt().toInstant(ZoneOffset.UTC),Long.toString(tail.id()));
-        }
-        return new LikedPage(items,next);
     }
 
     private static LocalDateTime pageBoundary(Instant time,Long last) {

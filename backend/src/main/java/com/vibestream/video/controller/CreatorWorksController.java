@@ -35,6 +35,16 @@ public class CreatorWorksController {
                 new ApiResponse<>("OK","成功",page,(String)request.getAttribute("requestId")));
     }
 
+    @GetMapping("/api/v1/me/favorite-videos")
+    public ResponseEntity<ApiResponse<CreatorWorksService.FavoritePage>> favoriteVideos(
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) Instant lastFavoritedAt,
+            @RequestParam(required=false) Long lastId,HttpServletRequest request) {
+        checkPageParams(request,"lastFavoritedAt");
+        var page = service.favoriteVideos(StpUtil.getLoginIdAsLong(),lastFavoritedAt,lastId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                new ApiResponse<>("OK","成功",page,(String)request.getAttribute("requestId")));
+    }
+
     private static void checkPageParams(HttpServletRequest request,String timeField) {
         var allowed = Set.of(timeField,"lastId");
         for (var arg : request.getParameterMap().entrySet()) {

@@ -9,14 +9,14 @@ import java.util.List;
 @Mapper
 public interface CreatorWorksMapper {
     record Card(long id,String caption,LocalDateTime publishedAt,String bucket,String objectKey) {}
-    record LikedRow(long id,long authorId,String caption,LocalDateTime publishedAt,
-                    String bucket,String objectKey,LocalDateTime likedAt) {}
+    record LibraryRow(long id,long authorId,String caption,LocalDateTime publishedAt,
+                      String bucket,String objectKey,LocalDateTime relatedAt) {}
 
     @Select("""
         <script>
         SELECT v.id,v.author_id AS authorId,v.caption,v.published_at AS publishedAt,
-               c.bucket,c.object_key AS objectKey,l.created_at AS likedAt
-        FROM video_like l
+               c.bucket,c.object_key AS objectKey,l.created_at AS relatedAt
+        FROM <choose><when test="favorites">video_favorite</when><otherwise>video_like</otherwise></choose> l
         JOIN video v ON v.id=l.video_id AND v.status=0
         JOIN app_user a ON a.id=v.author_id AND a.status=0
         JOIN media_file f ON f.id=v.video_file_id AND f.owner_id=v.author_id AND f.purpose=1 AND f.status=2
@@ -28,7 +28,8 @@ public interface CreatorWorksMapper {
         ORDER BY l.created_at DESC,l.video_id DESC LIMIT 13
         </script>
         """)
-    List<LikedRow> likedCards(@Param("uid") long uid,@Param("time") LocalDateTime time,@Param("last") Long last);
+    List<LibraryRow> libraryCards(@Param("uid") long uid,@Param("time") LocalDateTime time,
+                               @Param("last") Long last,@Param("favorites") boolean favorites);
 
     record Play(long authorId,String nickname,String caption,long commentCount,long likeCount,LocalDateTime publishedAt,String bucket,String objectKey,String avatarBucket,String avatarKey) {}
 

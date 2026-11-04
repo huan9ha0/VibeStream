@@ -592,7 +592,8 @@ const videoLikes = setupVideoLikes({
     if (err.code === 'CSRF_INVALID') csrf = null;
     if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
   },
-  accepted:(video,liked) => profiles.recordLike(video,liked)
+  accepted:(video,liked) => profiles.recordLike(video,liked),
+  favoriteChanged:(video,favorited) => profiles.recordFavorite(video,favorited)
 });
 function syncVideoLikes() {
   videoLikes.show(screen === 'feed' ? videos.slice(index,index+5) : [active()].filter(Boolean));

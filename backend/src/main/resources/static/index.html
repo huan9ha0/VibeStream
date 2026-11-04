@@ -23,6 +23,8 @@
         <div class="tools">
           <button id="video-like" disabled aria-label="点赞视频">♡</button>
           <small id="video-like-status" role="status"></small>
+          <button id="video-favorite" disabled aria-label="收藏视频">☆ 收藏</button>
+          <small id="video-favorite-status" role="status"></small>
           <button id="toggle" disabled aria-controls="panel" aria-expanded="false">评论 <span id="count"></span></button>
           <div><button id="prev" disabled aria-label="上一个视频">↑</button> <button id="next" disabled aria-label="下一个视频">↓</button></div>
         </div>
@@ -53,7 +55,7 @@
       <div class="bar"><button id="profile-edit-cancel" type="button">取消</button><button id="profile-edit-save" class="primary">保存</button></div>
     </form>
     <p id="profile-status" role="status"></p><button id="info-retry" hidden>重试读取资料</button>
-    <div id="profile-tabs" class="profile-tabs" hidden><button id="tab-works" type="button" aria-pressed="true">作品</button><button id="tab-liked" type="button" aria-pressed="false">喜欢</button></div>
+    <div id="profile-tabs" class="profile-tabs" hidden><button id="tab-works" type="button" aria-pressed="true">作品</button><button id="tab-liked" type="button" aria-pressed="false">喜欢</button><button id="tab-favorites" type="button" aria-pressed="false">收藏</button></div>
     <h2 class="works-heading"><span id="works-label">作品</span> <small id="works-count"></small></h2>
     <div id="works-scroll"><div id="works-grid"></div>
       <p id="works-status" role="status"></p><button id="own-post" hidden>去投稿</button>

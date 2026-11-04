@@ -1,6 +1,8 @@
-export function setupVideoLikes({active,signedIn,login,request,token,authError,accepted}) {
+export function setupVideoLikes({active,signedIn,login,request,token,authError,accepted,favoriteChanged}) {
   const button = document.getElementById('video-like');
   const status = document.getElementById('video-like-status');
+  const star = document.getElementById('video-favorite');
+  const favoriteStatus = document.getElementById('video-favorite-status');
   const states = new Map();
 
   function render() {
@@ -11,6 +13,12 @@ export function setupVideoLikes({active,signedIn,login,request,token,authError,a
     button.setAttribute('aria-label',state?.readError ? '重试读取点赞状态' : state?.liked ? '取消视频点赞' : '点赞视频');
     button.textContent = (state?.liked ? '♥ ' : '♡ ') + (state?.count ?? video?.likeCount ?? '');
     status.textContent = state?.message || '';
+    star.disabled = !video || (signedIn() && (!state || state.loading || state.favoriteSaving || state.missing));
+    if (typeof state?.favorited === 'boolean') star.setAttribute('aria-pressed',String(state.favorited));
+    else star.removeAttribute('aria-pressed');
+    star.setAttribute('aria-label',state?.readError ? '重试读取收藏状态' : state?.favorited ? '取消视频收藏' : '收藏视频');
+    star.textContent = state?.favorited ? '★ 已收藏' : '☆ 收藏';
+    favoriteStatus.textContent = state?.favoriteError || '';
   }
 
   async function show(videos) {
@@ -30,12 +38,12 @@ export function setupVideoLikes({active,signedIn,login,request,token,authError,a
       const data = await request('/videos/viewer-states?' + new URLSearchParams({videoIds:ids}));
       for (const [id,state] of batch) {
         const item = data.items.find(item => item.videoId === id);
-        if (item) state.liked = item.liked;
+        if (item) { state.liked = item.liked; state.favorited = item.favorited; }
         else { state.missing = true; state.message = '视频已不可用'; }
       }
     } catch (err) {
       for (const [,state] of batch) {
-        state.readError = true; state.message = '点赞状态读取失败，点爱心重试';
+        state.readError = true; state.message = '互动状态读取失败，点击爱心或星标重试';
       }
       if (states.get(batch[0][0]) === batch[0][1]) authError(err);
     } finally {
@@ -80,6 +88,42 @@ export function setupVideoLikes({active,signedIn,login,request,token,authError,a
       delete state.operationId;
       accepted(video,liked);
     }
+  };
+  star.onclick = async () => {
+    const video = active();
+    if (!video) return;
+    if (!signedIn()) { login(); return; }
+    const state = states.get(video.id);
+    if (!state || state.loading || state.favoriteSaving || state.missing) return;
+    if (state.readError) {
+      states.delete(video.id);
+      await show([video]);
+      return;
+    }
+    const favorited = !state.favorited;
+    state.favorited = favorited; state.favoriteSaving = true; state.favoriteError = '';
+    render();
+    try {
+      const csrf = await token();
+      if (states.get(video.id) !== state) return;
+      await request('/videos/' + video.id + '/favorite',{
+        method:favorited ? 'PUT' : 'DELETE', headers:{'X-CSRF-Token':csrf}
+      });
+    } catch (err) {
+      if (states.get(video.id) !== state) return;
+      state.favorited = !favorited;
+      state.favoriteError = err.status === 404 ? '视频已不可用' : '收藏状态保存失败，点星标重试';
+      if (err.status === 404) {
+        state.missing = true;
+        favoriteChanged(video,false);
+      }
+      authError(err);
+      return;
+    } finally {
+      state.favoriteSaving = false;
+      render();
+    }
+    if (states.get(video.id) === state) favoriteChanged(video,favorited);
   };
   return {show,render,reset:() => states.clear()};
 }
