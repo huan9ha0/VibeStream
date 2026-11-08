@@ -25,7 +25,7 @@ import com.vibestream.comment.service.CommentLikeService;
 @RequiredArgsConstructor
 @RequestMapping("/api/v1")
 public class CommentController {
-    private static final Set<String> PARAMETERS = Set.of("sort", "limit", "cursor", "includeCommentCount");
+    private static final Set<String> PARAMETERS = Set.of("sort", "cursor", "includeCommentCount");
     private final CommentListService service;
     private final CommentPublishService publisher;
     private final CommentLikeService likes;
@@ -33,7 +33,7 @@ public class CommentController {
 
     @GetMapping("/videos/{videoId}/comments")
     public ResponseEntity<ApiResponse<CommentPage>> list(@PathVariable long videoId,
-            @RequestParam(required = false) String sort, @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String sort,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "false") boolean includeCommentCount, HttpServletRequest request) {
         for (var parameter : request.getParameterMap().entrySet()) {
@@ -43,7 +43,7 @@ public class CommentController {
                 throw new InvalidArgumentException("查询参数无效");
             }
         }
-        var page = service.list(videoId, sort == null ? "hot" : sort, limit == null ? 20 : limit, cursor, includeCommentCount);
+        var page = service.list(videoId, sort == null ? "hot" : sort, cursor, includeCommentCount);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ApiResponse<>(
                 "OK", "成功", page, (String) request.getAttribute("requestId")));
     }
