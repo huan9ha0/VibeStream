@@ -89,3 +89,12 @@ sa-token:
     secure: ${app.security.cookie-secure:false}
 server:
   port: 8080
+
+vibestream:
+  cache:
+    hot-comments:
+      ttl-seconds: 20
+      jitter-seconds: 10 #额外随机增加 0～10 秒
+      empty-ttl-seconds: 5 #正常查询得到空评论列表时，缓存 5 秒，
+      not-found-ttl-seconds: 5
+      max-concurrent-loads: 8
