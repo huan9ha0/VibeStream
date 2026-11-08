@@ -98,5 +98,6 @@ vibestream:
       empty-ttl-seconds: 5 #正常查询得到空评论列表时，缓存 5 秒，
       not-found-ttl-seconds: 5
       max-concurrent-loads: 8
+      requests-per-second: 200
       redis-cooldown-millis: 5000
       fallback-wait-millis: 300

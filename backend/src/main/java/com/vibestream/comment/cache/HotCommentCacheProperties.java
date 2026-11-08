@@ -28,6 +28,9 @@ public class HotCommentCacheProperties {
     private int maxConcurrentLoads = 8;
 
     @Min(1)
+    private int requestsPerSecond = 200;
+
+    @Min(1)
     private long redisCooldownMillis = 5_000;
 
     @Min(1)

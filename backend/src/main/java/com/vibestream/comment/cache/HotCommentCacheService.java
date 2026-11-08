@@ -26,6 +26,7 @@ public class HotCommentCacheService {
     private final HotCommentLoader loader;
     private final RedissonClient redisson;
     private final Semaphore loadPermits;
+    private final HotCommentRequestLimiter requestLimiter;
     private final HotCommentRedisGate redisGate;
     private final long fallbackWaitMillis;
     private final ConcurrentHashMap<Long, CompletableFuture<HotCommentCacheEntry>> fallbackLoads =
@@ -38,11 +39,13 @@ public class HotCommentCacheService {
         this.loader = loader;
         this.redisson = redisson;
         this.loadPermits = new Semaphore(properties.getMaxConcurrentLoads());
+        this.requestLimiter = new HotCommentRequestLimiter(properties.getRequestsPerSecond());
         this.redisGate = new HotCommentRedisGate(properties.getRedisCooldownMillis());
         this.fallbackWaitMillis = properties.getFallbackWaitMillis();
     }
 
     public HotCommentCacheEntry get(long videoId) {
+        if (!requestLimiter.tryAcquire()) throw CommentException.tooManyRequests();
         var attempt = redisGate.acquire();
         if (attempt == null) return loadWithoutRedis(videoId);
         try {

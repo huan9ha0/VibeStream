@@ -167,4 +167,22 @@ class HotCommentCacheServiceTest {
             Thread.interrupted();
         }
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rateLimitRejectsBeforeRedisAndDatabaseEvenDuringCooldown(boolean redisDown) {
+        properties.setRequestsPerSecond(1);
+        service = new HotCommentCacheService(store, loader, redisson, properties);
+        if (redisDown) {
+            when(store.get(1)).thenThrow(new RedisConnectionFailureException("offline"));
+        } else {
+            when(store.get(1)).thenReturn(page);
+        }
+        assertSame(page, service.get(1));
+        var rejected = assertThrows(CommentException.class, () -> service.get(2));
+        assertEquals(429, rejected.status().value());
+        assertEquals("TOO_MANY_REQUESTS", rejected.code());
+        verify(store, never()).get(2);
+        verify(loader, never()).load(2);
+    }
 }
