@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 
@@ -26,6 +27,8 @@ public interface VideoUploadTaskMapper {
         private Long videoFileId;
         private String errorCode;
         private Integer attemptCount;
+        private Long stateVersion;
+        private Boolean fresh;
     }
 
     @Select("""
@@ -40,7 +43,9 @@ public interface VideoUploadTaskMapper {
                expires_at AS expiresAt,
                video_file_id AS videoFileId,
                error_code AS errorCode,
-               attempt_count AS attemptCount
+               attempt_count AS attemptCount,
+               state_version AS stateVersion,
+               (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(3)) AS fresh
         FROM video_upload_task
         WHERE user_id = #{userId}
           AND request_id = #{requestId}
@@ -49,6 +54,39 @@ public interface VideoUploadTaskMapper {
             @Param("userId") long userId,
             @Param("requestId") String requestId
     );
+
+    @Select("""
+        SELECT id,
+               user_id AS userId,
+               request_id AS requestId,
+               file_name AS fileName,
+               expected_size AS expectedSize,
+               bucket,
+               object_key AS objectKey,
+               status,
+               expires_at AS expiresAt,
+               video_file_id AS videoFileId,
+               error_code AS errorCode,
+               attempt_count AS attemptCount,
+               state_version AS stateVersion,
+               (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(3)) AS fresh
+        FROM video_upload_task
+        WHERE user_id = #{userId}
+          AND id = #{taskId}
+        """)
+    Task findOwned(@Param("userId") long userId, @Param("taskId") long taskId);
+
+    @Update("""
+        UPDATE video_upload_task
+        SET status = 'QUEUED', source_etag = #{etag},
+            state_version = state_version + 1,
+            next_attempt_at = UTC_TIMESTAMP(3), error_code = NULL
+        WHERE id = #{taskId} AND user_id = #{userId}
+          AND status = 'UPLOADING' AND state_version = #{version}
+          AND expires_at > UTC_TIMESTAMP(3)
+        """)
+    int queue(@Param("userId") long userId, @Param("taskId") long taskId,
+              @Param("version") long version, @Param("etag") String etag);
 
     @Insert("""
         INSERT INTO video_upload_task (

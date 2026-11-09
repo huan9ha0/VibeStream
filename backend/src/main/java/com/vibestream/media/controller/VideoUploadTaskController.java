@@ -29,6 +29,12 @@ public class VideoUploadTaskController {
                         (String) request.getAttribute("requestId")));
     }
 
+    @PostMapping("/api/v1/media/upload-tasks/{taskId}/complete")
+    public ResponseEntity<Void> complete(@PathVariable long taskId) {
+        tasks.complete(StpUtil.getLoginIdAsLong(), taskId);
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> invalid(MethodArgumentNotValidException exception,
                                                      HttpServletRequest request) {

@@ -1,6 +1,6 @@
 # 视频直传与异步处理 API
 
-确认日期：2026-11-09。状态：创建任务及签名接口已实现，尚未真实组件联调；complete、SSE、异步处理待实现；旧中转上传接口暂时保留。基础阶段保持 100 MiB、60 秒、MP4/H.264、可选 AAC。分片续传、多清晰度转码为后续确定要做的阶段。
+确认日期：2026-11-09。状态：创建任务及签名接口已实现，尚未真实组件联调；complete 已实现，SSE、异步处理待实现；旧中转上传接口暂时保留。基础阶段保持 100 MiB、60 秒、MP4/H.264、可选 AAC。分片续传、多清晰度转码为后续确定要做的阶段。
 
 ## 1. 前端主链路
 
@@ -72,7 +72,7 @@ sequenceDiagram
 `POST /media/upload-tasks/{taskId}/complete`，无请求体。
 
 - 按任务保存的对象位置确认文件存在、实际大小符合声明及限制；不能由前端提交任意对象地址。
-- 持久化待处理状态后返回 202，无响应体。202 表示处理请求已接收，不表示格式校验完成或允许发布。
+- HEAD 在事务外查询（总超时 10 秒），保存原始 ETag 后通过状态、state_version 和过期时间条件更新为 QUEUED，版本加一并设置 next_attempt_at。单条 UPDATE 原子提交后返回 202，无响应体。202 表示处理请求已接收，不表示格式校验完成或允许发布。
 - 同一任务重复 complete 不重复安排处理；QUEUED、PROCESSING、READY 返回 202，前端通过 SSE 获取最新结果。FAILED 使用 retry，不通过 complete 隐式重试。
 - 文件尚不存在：409 `UPLOAD_NOT_COMPLETE`；存储暂不可用：503 `STORAGE_UNAVAILABLE`；实际文件不符合声明：422 `MEDIA_INVALID`；超限：413 `FILE_TOO_LARGE`。
 - complete 响应丢失可以重复调用，收到 202 后再建立 SSE，不重新创建任务或重复上传。
@@ -133,7 +133,9 @@ data: {"status":"FAILED","error":{"code":"MEDIA_INVALID","message":"文件损坏
 - 任务状态必须持久化，重启后恢复待处理及领取超时任务；处理重试、取消和过期需要阻止旧执行者覆盖结果。
 - 处理同一份实际文件，输出到不能被原上传地址覆盖的最终位置。签名地址仍有效及在途上传可能产生迟到对象，取消/过期清理必须覆盖它们。
 - 普通上传与处理独立：分片续传后续扩展上传部分，合并完成后仍进入 complete/SSE/发布流程；多清晰度转码扩展处理及播放资源，不改变基础通知方式。
-- 保持现有 media_file 状态含义；任务创建与签名已接入，下一步配置浏览器直传跨域并实现 complete。
+- 保持现有 media_file 状态含义；任务创建与签名已接入，跨域已配置验证，complete 已接入，下一步实现 SSE 和后台领取处理。
 - 失败提示按 error_code 生成，不存中文提示或 retryable。当前仅 STORAGE_UNAVAILABLE、SERVICE_UNAVAILABLE 在未过期且尝试次数未达上限时提示可重试；未知错误不可重试。处理次数上限暂定 3，可用 storage.processing.max-attempts 调整，后续 worker/retry 必须共用此预算。
 
 参考：[SSE 重连与 Last-Event-ID](https://html.spec.whatwg.org/dev/server-sent-events.html)。协议具备重连机制，不等于业务事件自动可靠投递，初始快照和持久化结果仍需实现。
+
+实现边界：ETag 是对象标识，不按 MD5 解释。后台读取时必须绑定 source_etag（条件读取或固定快照），不能直接处理签名地址覆盖后的新对象；本阶段尚未实现后台读取。

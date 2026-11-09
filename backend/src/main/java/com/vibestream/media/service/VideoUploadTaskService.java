@@ -12,6 +12,10 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
@@ -30,16 +34,18 @@ public class VideoUploadTaskService {
     private final AppUserMapper users;
     private final String bucket;
     private final S3Presigner presigner;
+    private final S3Client storage;
     @Value("${storage.processing.max-attempts:3}")
     private int maxAttempts = 3;
 
     public VideoUploadTaskService(VideoUploadTaskMapper tasks, AppUserMapper users,
                                   @Value("${storage.bucket:vibestream-media}") String bucket,
-                                  S3Presigner presigner) {
+                                  S3Presigner presigner, S3Client storage) {
         this.tasks = tasks;
         this.users = users;
         this.bucket = bucket;
         this.presigner = presigner;
+        this.storage = storage;
     }
 
     // 内部结果，供 Controller 区分首次创建 201 和重复请求 200。
@@ -75,6 +81,68 @@ public class VideoUploadTaskService {
         var saved = tasks.findByRequest(userId, requestId);
         if (saved == null) throw new IllegalStateException("新建上传任务无法读取");
         return result(saved, true);
+    }
+
+    // HEAD 在事务外执行；只有最后的条件 UPDATE 是一次短的原子提交。
+    public void complete(long userId, long taskId) {
+        var actor = users.findProfileById(userId);
+        if (actor == null || !Integer.valueOf(0).equals(actor.getStatus())) {
+            throw new SubmissionException(403, "ACCOUNT_DISABLED", "账号不可用");
+        }
+        var task = tasks.findOwned(userId, taskId);
+        if (alreadyAccepted(task)) return;
+        HeadObjectResponse object;
+        try {
+            object = storage.headObject(HeadObjectRequest.builder()
+                    .bucket(task.getBucket()).key(task.getObjectKey())
+                    .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(10))
+                            .apiCallAttemptTimeout(Duration.ofSeconds(5)))
+                    .build());
+        } catch (S3Exception exception) {
+            if (exception.statusCode() == 404) {
+                throw new SubmissionException(409, "UPLOAD_NOT_COMPLETE", "尚未找到上传文件，请确认上传完成后重试");
+            }
+            throw storageFailure(exception);
+        } catch (SdkException exception) {
+            throw storageFailure(exception);
+        }
+        Long size = object.contentLength();
+        if (size != null && size > MAX_BYTES) {
+            throw new SubmissionException(413, "FILE_TOO_LARGE", "视频不能超过 100 MiB");
+        }
+        if (size == null || size <= 0 || !size.equals(task.getExpectedSize())) {
+            throw new SubmissionException(422, "MEDIA_INVALID", "实际文件大小与声明不一致，请重新上传");
+        }
+        String etag = object.eTag();
+        if (etag == null || etag.isBlank() || etag.length() > 128) {
+            throw new SubmissionException(503, "STORAGE_UNAVAILABLE", "无法确认上传文件版本，请重试");
+        }
+        if (tasks.queue(userId, taskId, task.getStateVersion(), etag) == 1) return;
+        // HEAD 期间可能发生重复 complete、取消或过期，必须读取最新状态。
+        if (alreadyAccepted(tasks.findOwned(userId, taskId))) return;
+        throw new SubmissionException(409, "UPLOAD_TASK_CHANGED", "任务状态已变化，请重试");
+    }
+
+    private boolean alreadyAccepted(VideoUploadTaskMapper.Task task) {
+        if (task == null) throw new SubmissionException(404, "UPLOAD_TASK_NOT_FOUND", "上传任务不存在");
+        if ("CANCELLED".equals(task.getStatus())) {
+            throw new SubmissionException(409, "UPLOAD_TASK_CANCELLED", "上传任务已取消");
+        }
+        if ("EXPIRED".equals(task.getStatus()) || !Boolean.TRUE.equals(task.getFresh())) {
+            throw new SubmissionException(410, "UPLOAD_TASK_EXPIRED", "上传任务已过期");
+        }
+        return switch (task.getStatus()) {
+            case "QUEUED", "PROCESSING", "READY" -> true;
+            case "UPLOADING" -> false;
+            case "FAILED" -> throw new SubmissionException(409, "TASK_NOT_RETRYABLE", "处理已失败，请使用重试处理入口或更换文件");
+            default -> throw new IllegalStateException("未知上传任务状态");
+        };
+    }
+
+    private SubmissionException storageFailure(SdkException cause) {
+        var failure = new SubmissionException(503, "STORAGE_UNAVAILABLE", "视频存储暂不可用，请稍后重试");
+        failure.initCause(cause);
+        return failure;
     }
 
     private Creation reuse(VideoUploadTaskMapper.Task task, CreateUploadTaskRequest request) {

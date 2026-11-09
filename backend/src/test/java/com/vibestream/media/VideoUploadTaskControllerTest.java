@@ -31,7 +31,7 @@ class VideoUploadTaskControllerTest {
     @ValueSource(booleans = {true, false})
     void createReturnsMinimalCredentialsAndChecksSecurity(boolean created) throws Exception {
         var service = spy(new VideoUploadTaskService(mock(VideoUploadTaskMapper.class),
-                mock(AppUserMapper.class), "private-bucket", mock(S3Presigner.class)));
+                mock(AppUserMapper.class), "private-bucket", mock(S3Presigner.class), mock(software.amazon.awssdk.services.s3.S3Client.class)));
         var task = new VideoUploadTaskMapper.Task();
         task.setId(42L);
         task.setStatus("UPLOADING");
