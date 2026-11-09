@@ -1,6 +1,8 @@
 package com.vibestream.media.service;
 
 import com.vibestream.media.dto.CreateUploadTaskRequest;
+import com.vibestream.media.dto.UploadCredentials;
+import com.vibestream.media.exception.MediaSigningException;
 import com.vibestream.media.exception.SubmissionException;
 import com.vibestream.media.mapper.VideoUploadTaskMapper;
 import com.vibestream.user.mapper.AppUserMapper;
@@ -8,7 +10,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
+
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.UUID;
@@ -19,16 +28,20 @@ public class VideoUploadTaskService {
     private final VideoUploadTaskMapper tasks;
     private final AppUserMapper users;
     private final String bucket;
+    private final S3Presigner presigner;
 
     public VideoUploadTaskService(VideoUploadTaskMapper tasks, AppUserMapper users,
-                                  @Value("${storage.bucket:vibestream-media}") String bucket) {
+                                  @Value("${storage.bucket:vibestream-media}") String bucket,
+                                  S3Presigner presigner) {
         this.tasks = tasks;
         this.users = users;
         this.bucket = bucket;
+        this.presigner = presigner;
     }
 
     // 内部结果，供 Controller 区分首次创建 201 和重复请求 200。
-    public record Creation(VideoUploadTaskMapper.Task task, boolean created) {}
+    // task 是内部数据库对象，不直接序列化给前端。
+    public record Creation(VideoUploadTaskMapper.Task task, boolean created, UploadCredentials upload) {}
 
     // 不包在长事务中：单条 INSERT 原子提交，冲突后重新查询已提交的任务。
     public Creation create(long userId, CreateUploadTaskRequest request) {
@@ -58,7 +71,7 @@ public class VideoUploadTaskService {
         }
         var saved = tasks.findByRequest(userId, requestId);
         if (saved == null) throw new IllegalStateException("新建上传任务无法读取");
-        return new Creation(saved, true);
+        return result(saved, true);
     }
 
     private Creation reuse(VideoUploadTaskMapper.Task task, CreateUploadTaskRequest request) {
@@ -75,7 +88,46 @@ public class VideoUploadTaskService {
             throw new SubmissionException(410, "UPLOAD_TASK_EXPIRED", "上传任务已过期，请重新创建");
         }
         // 仅返回原任务，不重置状态、尝试次数或过期时间。
-        return new Creation(task, false);
+        return result(task, false);
+    }
+
+    private Creation result(VideoUploadTaskMapper.Task task, boolean created) {
+        UploadCredentials upload = "UPLOADING".equals(task.getStatus()) ? signUpload(task) : null;
+        return new Creation(task, created, upload);
+    }
+
+    private UploadCredentials signUpload(VideoUploadTaskMapper.Task task) {
+        if (task.getExpiresAt() == null) {
+            throw new IllegalStateException("待上传任务缺少过期时间");
+        }
+        Instant deadline = task.getExpiresAt().toInstant(ZoneOffset.UTC);
+        long seconds = Math.min(600, Duration.between(Instant.now(), deadline).getSeconds());
+        if (seconds < 1) {
+            throw new SubmissionException(410, "UPLOAD_TASK_EXPIRED", "上传任务即将过期，请重新创建");
+        }
+        try {
+            var signed = presigner.presignPutObject(PutObjectPresignRequest.builder()
+                    .signatureDuration(Duration.ofSeconds(seconds))
+                    .putObjectRequest(builder -> builder.bucket(task.getBucket())
+                            .key(task.getObjectKey()).contentType("video/mp4"))
+                    .build());
+            // 签名过程也耗时；不返回超过任务期限的凭证。
+            if (signed.expiration().isAfter(deadline)) {
+                throw new SubmissionException(503, "STORAGE_UNAVAILABLE", "生成上传地址超时，请重试");
+            }
+            var headers = new LinkedHashMap<String, String>();
+            signed.signedHeaders().forEach((name, values) -> {
+                // Host 由浏览器根据 URL 自动设置，前端不能手动设置。
+                if (!"host".equalsIgnoreCase(name)) headers.put(name, String.join(",", values));
+            });
+            if (headers.keySet().stream().noneMatch("content-type"::equalsIgnoreCase)) {
+                headers.put("Content-Type", "video/mp4");
+            }
+            return new UploadCredentials(signed.url().toExternalForm(), signed.expiration(),
+                    java.util.Map.copyOf(headers));
+        } catch (SdkException exception) {
+            throw new MediaSigningException(exception);
+        }
     }
 
     private void validate(CreateUploadTaskRequest request) {
