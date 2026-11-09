@@ -23,6 +23,9 @@ public interface VideoUploadTaskMapper {
         private String objectKey;
         private String status;
         private LocalDateTime expiresAt;
+        private Long videoFileId;
+        private String errorCode;
+        private Integer attemptCount;
     }
 
     @Select("""
@@ -34,7 +37,10 @@ public interface VideoUploadTaskMapper {
                bucket,
                object_key AS objectKey,
                status,
-               expires_at AS expiresAt
+               expires_at AS expiresAt,
+               video_file_id AS videoFileId,
+               error_code AS errorCode,
+               attempt_count AS attemptCount
         FROM video_upload_task
         WHERE user_id = #{userId}
           AND request_id = #{requestId}

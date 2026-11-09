@@ -1,6 +1,7 @@
 package com.vibestream.media.service;
 
 import com.vibestream.media.dto.CreateUploadTaskRequest;
+import com.vibestream.media.dto.CreateUploadTaskResponse;
 import com.vibestream.media.dto.UploadCredentials;
 import com.vibestream.media.exception.MediaSigningException;
 import com.vibestream.media.exception.SubmissionException;
@@ -29,6 +30,8 @@ public class VideoUploadTaskService {
     private final AppUserMapper users;
     private final String bucket;
     private final S3Presigner presigner;
+    @Value("${storage.processing.max-attempts:3}")
+    private int maxAttempts = 3;
 
     public VideoUploadTaskService(VideoUploadTaskMapper tasks, AppUserMapper users,
                                   @Value("${storage.bucket:vibestream-media}") String bucket,
@@ -128,6 +131,41 @@ public class VideoUploadTaskService {
         } catch (SdkException exception) {
             throw new MediaSigningException(exception);
         }
+    }
+
+    public CreateUploadTaskResponse response(Creation creation) {
+        var task = creation.task();
+        String videoFileId = null;
+        CreateUploadTaskResponse.Failure error = null;
+        switch (task.getStatus()) {
+            case "UPLOADING", "QUEUED", "PROCESSING" -> { }
+            case "READY" -> {
+                if (task.getVideoFileId() == null) throw new IllegalStateException("就绪任务缺少视频文件编号");
+                videoFileId = task.getVideoFileId().toString();
+            }
+            case "FAILED" -> error = failure(task);
+            default -> throw new IllegalStateException("不能返回上传任务状态：" + task.getStatus());
+        }
+        return new CreateUploadTaskResponse(task.getId().toString(), task.getStatus(),
+                creation.upload(), videoFileId, error);
+    }
+
+    private CreateUploadTaskResponse.Failure failure(VideoUploadTaskMapper.Task task) {
+        String code = task.getErrorCode() == null ? "PROCESSING_FAILED" : task.getErrorCode();
+        String message = switch (code) {
+            case "MEDIA_INVALID" -> "文件损坏或不是有效的 MP4 视频";
+            case "MEDIA_TYPE_UNSUPPORTED" -> "视频编码不受支持，请更换视频";
+            case "FILE_TOO_LARGE" -> "视频不能超过 100 MiB";
+            case "STORAGE_UNAVAILABLE" -> "视频存储暂不可用，请稍后重试";
+            case "SERVICE_UNAVAILABLE" -> "媒体处理暂不可用，请稍后重试";
+            default -> "视频处理失败，请稍后联系管理员";
+        };
+        boolean temporary = "STORAGE_UNAVAILABLE".equals(code) || "SERVICE_UNAVAILABLE".equals(code);
+        boolean retryable = "FAILED".equals(task.getStatus()) && temporary
+                && task.getAttemptCount() != null && task.getAttemptCount() < maxAttempts
+                && task.getExpiresAt() != null
+                && task.getExpiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC));
+        return new CreateUploadTaskResponse.Failure(code, message, retryable);
     }
 
     private void validate(CreateUploadTaskRequest request) {

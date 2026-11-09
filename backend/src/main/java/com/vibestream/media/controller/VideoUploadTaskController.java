@@ -1,0 +1,41 @@
+package com.vibestream.media.controller;
+
+import cn.dev33.satoken.stp.StpUtil;
+import com.vibestream.common.ApiResponse;
+import com.vibestream.media.dto.CreateUploadTaskRequest;
+import com.vibestream.media.dto.CreateUploadTaskResponse;
+import com.vibestream.media.service.VideoUploadTaskService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequiredArgsConstructor
+public class VideoUploadTaskController {
+    private final VideoUploadTaskService tasks;
+
+    @PostMapping(value = "/api/v1/media/upload-tasks", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<CreateUploadTaskResponse>> create(
+            @Valid @RequestBody CreateUploadTaskRequest body, HttpServletRequest request) {
+        var creation = tasks.create(StpUtil.getLoginIdAsLong(), body);
+        return ResponseEntity.status(creation.created() ? 201 : 200)
+                .cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>("OK", "成功", tasks.response(creation),
+                        (String) request.getAttribute("requestId")));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponse<Void>> invalid(MethodArgumentNotValidException exception,
+                                                     HttpServletRequest request) {
+        var error = exception.getBindingResult().getFieldError();
+        String message = error == null ? "请求参数无效" : error.getDefaultMessage();
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>("INVALID_ARGUMENT", message, null,
+                        (String) request.getAttribute("requestId")));
+    }
+}
