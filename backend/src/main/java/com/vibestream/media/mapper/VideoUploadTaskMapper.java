@@ -25,6 +25,8 @@ public interface VideoUploadTaskMapper {
         private String status;
         private LocalDateTime expiresAt;
         private Long videoFileId;
+        private String caption;
+        private Long videoId;
         private String errorCode;
         private Integer attemptCount;
         private Long stateVersion;
@@ -42,6 +44,8 @@ public interface VideoUploadTaskMapper {
                status,
                expires_at AS expiresAt,
                video_file_id AS videoFileId,
+               caption,
+               video_id AS videoId,
                error_code AS errorCode,
                attempt_count AS attemptCount,
                state_version AS stateVersion,
@@ -66,6 +70,8 @@ public interface VideoUploadTaskMapper {
                status,
                expires_at AS expiresAt,
                video_file_id AS videoFileId,
+               caption,
+               video_id AS videoId,
                error_code AS errorCode,
                attempt_count AS attemptCount,
                state_version AS stateVersion,
