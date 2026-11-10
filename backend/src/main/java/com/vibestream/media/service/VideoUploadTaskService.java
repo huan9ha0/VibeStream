@@ -3,6 +3,7 @@ package com.vibestream.media.service;
 import com.vibestream.media.dto.CreateUploadTaskRequest;
 import com.vibestream.media.dto.CreateUploadTaskResponse;
 import com.vibestream.media.dto.UploadCredentials;
+import com.vibestream.media.dto.UploadTaskEvent;
 import com.vibestream.media.exception.MediaSigningException;
 import com.vibestream.media.exception.SubmissionException;
 import com.vibestream.media.mapper.VideoUploadTaskMapper;
@@ -216,6 +217,18 @@ public class VideoUploadTaskService {
         }
         return new CreateUploadTaskResponse(task.getId().toString(), task.getStatus(),
                 creation.upload(), videoFileId, error);
+    }
+
+    public UploadTaskEvent event(VideoUploadTaskMapper.Task task) {
+        // 过期清理尚未扫描到时，也不能让前端一直等待。
+        if (!"CANCELLED".equals(task.getStatus()) && Boolean.FALSE.equals(task.getFresh())) {
+            return new UploadTaskEvent("EXPIRED", null, null);
+        }
+        if ("CANCELLED".equals(task.getStatus()) || "EXPIRED".equals(task.getStatus())) {
+            return new UploadTaskEvent(task.getStatus(), null, null);
+        }
+        var response = response(new Creation(task, false, null));
+        return new UploadTaskEvent(response.status(), response.videoFileId(), response.error());
     }
 
     private CreateUploadTaskResponse.Failure failure(VideoUploadTaskMapper.Task task) {

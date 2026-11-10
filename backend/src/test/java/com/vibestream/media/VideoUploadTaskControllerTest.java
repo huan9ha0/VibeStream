@@ -42,7 +42,7 @@ class VideoUploadTaskControllerTest {
         var csrf = mock(SessionCsrfService.class);
         var origins = mock(RequestOriginVerifier.class);
         var interceptor = new SecurityInterceptor(mock(AnonymousCsrfService.class), csrf, origins);
-        var mvc = MockMvcBuilders.standaloneSetup(new VideoUploadTaskController(service))
+        var mvc = MockMvcBuilders.standaloneSetup(new VideoUploadTaskController(service, mock(com.vibestream.media.service.UploadTaskEventService.class)))
                 .addInterceptors(interceptor).build();
         try (var login = mockStatic(StpUtil.class)) {
             login.when(StpUtil::getLoginIdAsLong).thenReturn(7L);
@@ -64,7 +64,7 @@ class VideoUploadTaskControllerTest {
     @Test
     void invalidBodyDoesNotCreateTask() throws Exception {
         var service = mock(VideoUploadTaskService.class);
-        var mvc = MockMvcBuilders.standaloneSetup(new VideoUploadTaskController(service)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new VideoUploadTaskController(service, mock(com.vibestream.media.service.UploadTaskEventService.class))).build();
         mvc.perform(post("/api/v1/media/upload-tasks").contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
