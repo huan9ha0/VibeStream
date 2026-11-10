@@ -3,6 +3,7 @@ package com.vibestream.media.controller;
 import cn.dev33.satoken.stp.StpUtil;
 import com.vibestream.common.ApiResponse;
 import com.vibestream.media.dto.CreateUploadTaskRequest;
+import com.vibestream.media.dto.SubmitUploadTaskRequest;
 import com.vibestream.media.dto.CreateUploadTaskResponse;
 import com.vibestream.media.service.VideoUploadTaskService;
 import com.vibestream.media.service.UploadTaskEventService;
@@ -32,11 +33,11 @@ public class VideoUploadTaskController {
                         (String) request.getAttribute("requestId")));
     }
 
-    @PostMapping("/api/v1/media/upload-tasks/{taskId}/complete")
-    public ResponseEntity<Void> complete(@PathVariable long taskId) {
+    @PostMapping(value = "/api/v1/media/upload-tasks/{taskId}/submit", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> submit(@PathVariable long taskId,
+                                       @Valid @RequestBody SubmitUploadTaskRequest body) {
         long userId = StpUtil.getLoginIdAsLong();
-        tasks.complete(userId, taskId);
-        events.refresh(userId, taskId);
+        tasks.submit(userId, taskId, body.caption());
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
     }
 

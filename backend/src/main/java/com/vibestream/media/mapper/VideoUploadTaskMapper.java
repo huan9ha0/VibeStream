@@ -84,15 +84,16 @@ public interface VideoUploadTaskMapper {
 
     @Update("""
         UPDATE video_upload_task
-        SET status = 'QUEUED', source_etag = #{etag},
+        SET status = 'QUEUED', source_etag = #{etag}, caption = #{caption},
             state_version = state_version + 1,
             next_attempt_at = UTC_TIMESTAMP(3), error_code = NULL
         WHERE id = #{taskId} AND user_id = #{userId}
-          AND status = 'UPLOADING' AND state_version = #{version}
+          AND status = 'UPLOADING' AND state_version = #{version} AND caption IS NULL
           AND expires_at > UTC_TIMESTAMP(3)
         """)
     int queue(@Param("userId") long userId, @Param("taskId") long taskId,
-              @Param("version") long version, @Param("etag") String etag);
+              @Param("version") long version, @Param("etag") String etag,
+              @Param("caption") String caption);
 
     @Insert("""
         INSERT INTO video_upload_task (

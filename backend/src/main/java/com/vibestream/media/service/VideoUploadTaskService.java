@@ -85,13 +85,18 @@ public class VideoUploadTaskService {
     }
 
     // HEAD 在事务外执行；只有最后的条件 UPDATE 是一次短的原子提交。
-    public void complete(long userId, long taskId) {
+    public void submit(long userId, long taskId, String rawCaption) {
+        String caption = rawCaption == null ? "" : rawCaption.strip();
+        int length = caption.codePointCount(0, caption.length());
+        if (caption.isBlank() || length > 300) {
+            throw new SubmissionException(400, "INVALID_ARGUMENT", "文案须为 1 至 300 个字符");
+        }
         var actor = users.findProfileById(userId);
         if (actor == null || !Integer.valueOf(0).equals(actor.getStatus())) {
             throw new SubmissionException(403, "ACCOUNT_DISABLED", "账号不可用");
         }
         var task = tasks.findOwned(userId, taskId);
-        if (alreadyAccepted(task)) return;
+        if (alreadySubmitted(task, caption)) return;
         HeadObjectResponse object;
         try {
             object = storage.headObject(HeadObjectRequest.builder()
@@ -118,26 +123,35 @@ public class VideoUploadTaskService {
         if (etag == null || etag.isBlank() || etag.length() > 128) {
             throw new SubmissionException(503, "STORAGE_UNAVAILABLE", "无法确认上传文件版本，请重试");
         }
-        if (tasks.queue(userId, taskId, task.getStateVersion(), etag) == 1) return;
-        // HEAD 期间可能发生重复 complete、取消或过期，必须读取最新状态。
-        if (alreadyAccepted(tasks.findOwned(userId, taskId))) return;
+        if (tasks.queue(userId, taskId, task.getStateVersion(), etag, caption) == 1) return;
+        // HEAD 期间可能发生重复 submit、取消或过期，必须读取最新状态。
+        if (alreadySubmitted(tasks.findOwned(userId, taskId), caption)) return;
         throw new SubmissionException(409, "UPLOAD_TASK_CHANGED", "任务状态已变化，请重试");
     }
 
-    private boolean alreadyAccepted(VideoUploadTaskMapper.Task task) {
+    private boolean alreadySubmitted(VideoUploadTaskMapper.Task task, String caption) {
         if (task == null) throw new SubmissionException(404, "UPLOAD_TASK_NOT_FOUND", "上传任务不存在");
+        if (task.getCaption() != null && !caption.equals(task.getCaption())) {
+            throw new SubmissionException(409, "SUBMISSION_CONFLICT", "投稿已提交，不能更改文案");
+        }
         if ("CANCELLED".equals(task.getStatus())) {
             throw new SubmissionException(409, "UPLOAD_TASK_CANCELLED", "上传任务已取消");
         }
+        // 已发布的相同投稿仍可确认成功，不依赖原上传期限。
+        if ("PUBLISHED".equals(task.getStatus()) && task.getCaption() != null) return true;
         if ("EXPIRED".equals(task.getStatus()) || !Boolean.TRUE.equals(task.getFresh())) {
             throw new SubmissionException(410, "UPLOAD_TASK_EXPIRED", "上传任务已过期");
         }
-        return switch (task.getStatus()) {
-            case "QUEUED", "PROCESSING", "READY" -> true;
-            case "UPLOADING" -> false;
-            case "FAILED" -> throw new SubmissionException(409, "TASK_NOT_RETRYABLE", "处理已失败，请使用重试处理入口或更换文件");
-            default -> throw new IllegalStateException("未知上传任务状态");
-        };
+        if (task.getCaption() != null) {
+            return switch (task.getStatus()) {
+                // FAILED 也只确认曾经接受，不隐式重新处理；恢复必须走 retry。
+                case "QUEUED", "PROCESSING", "READY", "FAILED" -> true;
+                default -> throw new IllegalStateException("已提交任务状态异常");
+            };
+        }
+        if ("UPLOADING".equals(task.getStatus())) return false;
+        // 旧 complete 产生的无文案任务不能冒充新投稿，也不擅自重新排队。
+        throw new SubmissionException(409, "SUBMISSION_NOT_SUPPORTED", "此任务未保存投稿文案，请重新创建上传任务");
     }
 
     private SubmissionException storageFailure(SdkException cause) {

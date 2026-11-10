@@ -1,6 +1,6 @@
 # 投稿自动发布与用户通知
 
-2026-11-10 确认。本文覆盖旧方案中的 complete、READY 后前端发布及任务级 SSE。状态：方案已同步，业务代码尚未改造。
+2026-11-10 确认。本文覆盖旧方案中的 complete、READY 后前端发布及任务级 SSE。状态：submit 已实现；用户通知、后台自动发布尚未实现。
 
 ## 流程
 
@@ -100,3 +100,12 @@ hasUnread = last_seq > read_seq，不 COUNT 通知表。已读位置只由服务
 4. 复用现有SSE基础改用户级通道，前端投稿和通知入口一起接入。
 
 本轮只同步设计，未执行数据库变更、未修改业务代码、未做真实组件验收。
+
+## submit 实现进度
+
+- POST /media/upload-tasks/{taskId}/submit 接收 {caption}，返回202空响应；已移除旧 complete 路由。
+- 文案 strip 后按Unicode字符数校验1至300；同任务不同文案返回409 SUBMISSION_CONFLICT。
+- 同文案且已排队/处理中/READY/FAILED仅确认提交，不重新处理；已发布重复提交不受原上传期限影响。取消或未发布过期任务仍拒绝。
+- 首次提交HEAD在事务外，条件UPDATE同时保存caption、ETag、QUEUED和新版本；更新失败重查最新状态判断并发提交。
+- 旧complete生成的无文案已排队任务返回409 SUBMISSION_NOT_SUPPORTED，不擅自补文案或重新排队。
+- 已通过12项定向检查，未做真实数据库/RustFS联调。后台未接入，任务仍停在QUEUED。旧投稿前端和待迁移任务SSE暂保留，本次submit不再触发任务SSE通知。
