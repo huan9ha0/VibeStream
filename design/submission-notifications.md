@@ -109,3 +109,12 @@ hasUnread = last_seq > read_seq，不 COUNT 通知表。已读位置只由服务
 - 首次提交HEAD在事务外，条件UPDATE同时保存caption、ETag、QUEUED和新版本；更新失败重查最新状态判断并发提交。
 - 旧complete生成的无文案已排队任务返回409 SUBMISSION_NOT_SUPPORTED，不擅自补文案或重新排队。
 - 已通过12项定向检查，未做真实数据库/RustFS联调。后台未接入，任务仍停在QUEUED。旧投稿前端和待迁移任务SSE暂保留，本次submit不再触发任务SSE通知。
+
+
+## 后台处理进度
+
+已接入单实例后台处理。每两秒扫描已提交的任务，最多两个并行处理。执行权有效期60秒、每20秒续期；重启后可重新领取租约过期任务。临时失败10秒后重试，默认最多领取3次。数据库通过版本和有效租约约束最终提交。
+按提交时保存的ETag下载临时视频，ffprobe核验后生成JPEG封面。最终视频和封面写到独立私有对象，未关联的输出沿用media_file过期清理。上传源对象的过期回收仍待接入。
+发布作品、关联媒体、更新PUBLISHED、保存成功通知使用同一事务；最终失败状态和通知同事务保存。后台失败重试期间不写结果通知。
+本机可使用项目根目录 .tools/ffmpeg.exe，其他环境可设置 STORAGE_FFMPEG、STORAGE_FFPROBE。FFmpeg需要支持H.264解码、scale、MJPEG编码和image2pipe。当前像素上限为16777216，封面最长边640像素。
+验证范围为定向测试和本机MP4提取JPEG；真实MySQL、RustFS及浏览器端到端待联调。投稿页切换和用户级SSE待实施。

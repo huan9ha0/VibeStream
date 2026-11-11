@@ -28,6 +28,13 @@ public interface UploadMapper {
 
     @Insert("""
         INSERT INTO media_file(owner_id,purpose,bucket,object_key,original_name,status,expires_at)
+        VALUES(#{owner},2,#{bucket},#{key},#{name},0,UTC_TIMESTAMP(3)+INTERVAL 24 HOUR)
+        """)
+    @Options(useGeneratedKeys=true,keyProperty="id")
+    int reserveCover(Upload upload);
+
+    @Insert("""
+        INSERT INTO media_file(owner_id,purpose,bucket,object_key,original_name,status,expires_at)
         VALUES(#{owner},3,#{bucket},#{key},#{name},0,UTC_TIMESTAMP(3)+INTERVAL 24 HOUR)
         """)
     @Options(useGeneratedKeys=true,keyProperty="id")
@@ -64,13 +71,13 @@ public interface UploadMapper {
     int abandon(long id);
     @Update("""
         UPDATE media_file SET status=3,next_cleanup_at=UTC_TIMESTAMP(3)
-        WHERE purpose IN (1,3) AND ((purpose=1 AND object_key LIKE 'uploads/videos/%') OR (purpose=3 AND object_key LIKE 'uploads/avatars/%')) AND status IN (0,1)
+        WHERE purpose IN (1,2,3) AND ((purpose=1 AND object_key LIKE 'uploads/videos/%') OR (purpose=2 AND object_key LIKE 'uploads/covers/%') OR (purpose=3 AND object_key LIKE 'uploads/avatars/%')) AND status IN (0,1)
         AND expires_at<=UTC_TIMESTAMP(3) ORDER BY expires_at,id LIMIT 25
         """)
     int expire();
     @Select("""
-        SELECT id,bucket,object_key AS objectKey FROM media_file WHERE status=3 AND purpose IN (1,3)
-        AND next_cleanup_at<=UTC_TIMESTAMP(3) AND ((purpose=1 AND object_key LIKE 'uploads/videos/%') OR (purpose=3 AND object_key LIKE 'uploads/avatars/%'))
+        SELECT id,bucket,object_key AS objectKey FROM media_file WHERE status=3 AND purpose IN (1,2,3)
+        AND next_cleanup_at<=UTC_TIMESTAMP(3) AND ((purpose=1 AND object_key LIKE 'uploads/videos/%') OR (purpose=2 AND object_key LIKE 'uploads/covers/%') OR (purpose=3 AND object_key LIKE 'uploads/avatars/%'))
         ORDER BY next_cleanup_at,id LIMIT 25
         """)
     List<Garbage> due();

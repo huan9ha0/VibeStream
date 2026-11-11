@@ -8,4 +8,11 @@ public interface VideoPublishMapper {
     Existing existing(@Param("file")long file,@Param("owner")long owner);
     @Insert("INSERT INTO video(author_id,video_file_id,caption) VALUES(#{owner},#{file},#{caption})")
     int publish(@Param("file")long file,@Param("owner")long owner,@Param("caption")String caption);
+
+    @Insert("INSERT INTO video(author_id,video_file_id,cover_file_id,caption) VALUES(#{owner},#{file},#{cover},#{caption})")
+    int publishWithCover(@Param("owner") long owner, @Param("file") long file,
+                         @Param("cover") long cover, @Param("caption") String caption);
+
+    @Select("SELECT id FROM video WHERE video_file_id=#{file}")
+    long idByFile(long file);
 }

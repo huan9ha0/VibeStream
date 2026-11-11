@@ -221,7 +221,7 @@ public class VideoUploadTaskService {
         String videoFileId = null;
         CreateUploadTaskResponse.Failure error = null;
         switch (task.getStatus()) {
-            case "UPLOADING", "QUEUED", "PROCESSING" -> { }
+            case "UPLOADING", "QUEUED", "PROCESSING", "PUBLISHED" -> { }
             case "READY" -> {
                 if (task.getVideoFileId() == null) throw new IllegalStateException("就绪任务缺少视频文件编号");
                 videoFileId = task.getVideoFileId().toString();
