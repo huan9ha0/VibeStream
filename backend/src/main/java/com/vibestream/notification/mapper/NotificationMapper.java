@@ -32,4 +32,21 @@ public interface NotificationMapper {
 
     @Update("UPDATE notification_state SET last_seq = #{seq} WHERE user_id = #{userId}")
     int advance(@Param("userId") long userId, @Param("seq") long seq);
+
+    record ItemRow(long seq, String type, Long taskId, Long videoId, String errorCode,
+                   java.time.LocalDateTime createdAt) {}
+
+    @Update("UPDATE notification_state SET read_seq = GREATEST(read_seq, #{cutoff}) WHERE user_id = #{userId}")
+    void markOpened(@Param("userId") long userId, @Param("cutoff") long cutoff);
+
+    @Select("SELECT read_seq FROM notification_state WHERE user_id = #{userId}")
+    Long readSeq(@Param("userId") long userId);
+
+    @Select("""
+        SELECT seq, type, task_id AS taskId, video_id AS videoId, error_code AS errorCode,
+               created_at AS createdAt
+        FROM notification WHERE user_id = #{userId} AND seq <= #{upper}
+        ORDER BY seq DESC LIMIT 21
+        """)
+    java.util.List<ItemRow> list(@Param("userId") long userId, @Param("upper") long upper);
 }
