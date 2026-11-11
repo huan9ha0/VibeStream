@@ -31,7 +31,7 @@ public interface CreatorWorksMapper {
     List<LibraryRow> libraryCards(@Param("uid") long uid,@Param("time") LocalDateTime time,
                                @Param("last") Long last,@Param("favorites") boolean favorites);
 
-    record Play(long authorId,String nickname,String caption,long commentCount,long likeCount,LocalDateTime publishedAt,String bucket,String objectKey,String avatarBucket,String avatarKey) {}
+    record Play(long authorId,String nickname,String caption,long commentCount,long likeCount,LocalDateTime publishedAt,String bucket,String objectKey,String avatarBucket,String avatarKey,String economyBucket,String economyKey) {}
 
     @Select("SELECT COUNT(*) FROM app_user WHERE id=#{id} AND status=0")
     boolean visibleUser(long id);
@@ -53,10 +53,12 @@ public interface CreatorWorksMapper {
     @Select("""
         SELECT u.id AS authorId,u.nickname,v.caption,v.comment_count AS commentCount,v.like_count AS likeCount,
                v.published_at AS publishedAt,f.bucket,f.object_key AS objectKey,
-               a.bucket AS avatarBucket,a.object_key AS avatarKey
+               a.bucket AS avatarBucket,a.object_key AS avatarKey,e.bucket AS economyBucket,e.object_key AS economyKey
         FROM video v JOIN app_user u ON u.id=v.author_id AND u.status=0
         JOIN media_file f ON f.id=v.video_file_id AND f.owner_id=v.author_id AND f.purpose=1 AND f.status=2
         LEFT JOIN media_file a ON a.id=u.avatar_file_id AND a.owner_id=u.id AND a.purpose=3 AND a.status=2
+        LEFT JOIN video_economy_task t ON t.video_id=v.id AND t.status='READY'
+        LEFT JOIN media_file e ON e.id=t.file_id AND e.owner_id=v.author_id AND e.status=2 AND e.purpose=1
         WHERE v.id=#{id} AND v.status=0
         """)
     Play playable(long id);

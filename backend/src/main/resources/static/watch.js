@@ -34,6 +34,7 @@ function nav() {
   $('prev').disabled = screen !== 'feed' || index <= 0 || loadingFeed;
   $('next').disabled = screen !== 'feed' || loadingFeed || (index + 1 >= videos.length && !feedNext);
   $('toggle').disabled = !active();
+  if (!active()) $('quality').hidden = true;
   $('position').textContent = screen === 'feed' && active() ? '第 ' + (index + 1) + ' 条' : '';
 }
 function counts() {
@@ -59,6 +60,8 @@ async function move(direction) {
     } catch (err) { if (screen === 'feed') message(err.message, () => move(direction)); return; }
     finally { loadingFeed = false; nav(); }
   }
+  player.pause();
+  player.removeAttribute('src'); player.load();
   index = target;
   showVideo(active());
 }
@@ -95,7 +98,9 @@ function showVideo(v, resume = null) {
   $('author').replaceChildren(badge,'@' + v.author.nickname);
   $('caption').textContent = v.caption;
   nav(); counts(); message(''); syncVideoLikes();
-  if (resume && player.src === v.playbackUrl && player.readyState >= 1 && !player.error && Date.parse(v.playbackExpiresAt) > Date.now()) {
+  qualityButton(v);
+  const src = selectedSource(v);
+  if (resume && player.src === src.url && player.readyState >= 1 && !player.error && Date.parse(src.expiresAt) > Date.now()) {
     if (Math.abs(player.currentTime - resume.time) > 0.25) player.currentTime = Math.min(resume.time,player.duration || resume.time);
     if (resume.playing) player.play().catch(() => {});
   } else playVideo(v,false,resume);
@@ -106,22 +111,59 @@ function feedPage(start) {
   return request('/videos/feed' + (q.size ? '?' + q : ''));
 }
 let playRevision = 0;
+function selectedSource(v) {
+  return v.economy && !v.original ? v.economy : {url:v.playbackUrl, expiresAt:v.playbackExpiresAt};
+}
+function qualityButton(v) {
+  const button = $('quality');
+  button.hidden = !v.economy;
+  button.textContent = v.original ? '原画 · 切换省流' : '省流 · 切换原画';
+  button.disabled = false;
+}
 async function playVideo(v, refresh = false, resume = null) {
   const rev = ++playRevision;
+  $('quality').disabled = true;
   try {
-    if (refresh || Date.parse(v.playbackExpiresAt) <= Date.now()) {
-      if (player.hasAttribute('src')) { player.removeAttribute('src'); player.load(); }
+    if (refresh || Date.parse(selectedSource(v).expiresAt) <= Date.now()) {
       const fresh = await request('/videos/' + v.id + '/playback');
       if (rev !== playRevision) return;
       v.playbackUrl = fresh.url; v.playbackExpiresAt = fresh.expiresAt;
+      v.economy = fresh.economy;
+    } else if (v.economy === undefined) {
+      // 推荐页已有原画地址。只为实际打开的视频查询省流版。
+      try {
+        const economy = await request('/videos/' + v.id + '/playback?economy', {signal:AbortSignal.timeout(1500)});
+        if (rev !== playRevision) return;
+        v.economy = economy ?? null;
+      } catch (err) {
+        if (rev !== playRevision) return;
+        if (err.status === 404 || err.status === 403) throw err;
+        // 省流地址暂不可用时，本次沿用列表中的原画地址。
+      }
     }
-    player.src = v.playbackUrl;
-    if (resume?.time) player.addEventListener('loadedmetadata',() => {
-      if (rev === playRevision) player.currentTime = Math.min(resume.time,player.duration || resume.time);
-    }, {once:true});
-    if (!resume || resume.playing) player.play().catch(() => {}); // 浏览器限制自动播放时，仍可用原生控件播放。
-  } catch (err) { if (rev === playRevision) message(err.message, () => playVideo(v, true)); }
+    const src = selectedSource(v);
+    player.src = src.url;
+    qualityButton(v);
+    if (resume) {
+      $('quality').disabled = true;
+      player.addEventListener('loadedmetadata',() => {
+        if (rev !== playRevision) return;
+        player.currentTime = Math.min(resume.time,player.duration || resume.time);
+        qualityButton(v);
+        if (resume.playing) player.play().catch(() => {});
+      }, {once:true});
+    } else player.play().catch(() => {});
+  } catch (err) {
+    if (rev === playRevision) message(err.message, () => playVideo(v,true,resume));
+  }
 }
+$('quality').onclick = () => {
+  const v = active();
+  if (!v?.economy) return;
+  const resume = {time:player.currentTime,playing:!player.paused};
+  v.original = !v.original;
+  playVideo(v,false,resume);
+};
 player.addEventListener('error', () => message('视频暂时无法播放', () => active() && playVideo(active(), true)));
 player.addEventListener('loadeddata', () => message(''));
 $('media-retry').onclick = () => { const retry = retryAction; message(''); retry?.(); };
@@ -763,7 +805,7 @@ async function route(event) {
     if (data.author.id !== uid) throw new Error('作品不属于此主页');
     workVideo = Object.assign(videos.find(v => v.id === id) || {}, {
       id,caption:data.caption,author:data.author,commentCount:data.commentCount,likeCount:data.likeCount,publishedAt:data.publishedAt,
-      playbackUrl:data.url,playbackExpiresAt:data.expiresAt
+      playbackUrl:data.url,playbackExpiresAt:data.expiresAt,economy:data.economy,original:false
     });
     showVideo(workVideo);
   } catch (err) { if (version === routeVersion) message(err.message,() => route()); }

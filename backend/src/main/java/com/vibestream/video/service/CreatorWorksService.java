@@ -21,7 +21,7 @@ public class CreatorWorksService {
     public record Next(Instant lastPublishedAt,String lastId) {}
     public record Page(List<Card> items,Next next) {}
     public record Author(String id,String nickname,String avatarUrl) {}
-    public record Playback(String url,Instant expiresAt,String caption,Author author,long commentCount,long likeCount,Instant publishedAt) {}
+    public record Playback(String url,Instant expiresAt,String caption,Author author,long commentCount,long likeCount,Instant publishedAt,MediaUrlService.SignedUrl economy) {}
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Page list(long uid,Instant time,Long last) {
@@ -79,13 +79,21 @@ public class CreatorWorksService {
         return bucket==null ? null : media.createReadUrl(bucket,key).url();
     }
 
-    public Playback playback(long id) {
+    public MediaUrlService.SignedUrl economy(CreatorWorksMapper.Play row) {
+        return row.economyKey()==null ? null : media.createReadUrl(row.economyBucket(),row.economyKey());
+    }
+
+    public CreatorWorksMapper.Play playable(long id) {
         if(id<=0) throw new InvalidArgumentException("视频编号无效");
-        var row=works.playable(id);
+        return works.playable(id);
+    }
+
+    public Playback playback(long id) {
+        var row=playable(id);
         if(row==null) return null;
         var signed=media.createReadUrl(row.bucket(),row.objectKey());
         String avatar=row.avatarBucket()==null ? null : media.createReadUrl(row.avatarBucket(),row.avatarKey()).url();
         return new Playback(signed.url(),signed.expiresAt(),row.caption(),
-                new Author(Long.toString(row.authorId()),row.nickname(),avatar),row.commentCount(),row.likeCount(),row.publishedAt().toInstant(ZoneOffset.UTC));
+                new Author(Long.toString(row.authorId()),row.nickname(),avatar),row.commentCount(),row.likeCount(),row.publishedAt().toInstant(ZoneOffset.UTC),economy(row));
     }
 }

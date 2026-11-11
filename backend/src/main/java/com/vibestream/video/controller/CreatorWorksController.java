@@ -53,6 +53,16 @@ public class CreatorWorksController {
         }
     }
 
+    @GetMapping(value="/api/v1/videos/{videoId}/playback", params="economy")
+    public ResponseEntity<ApiResponse<?>> economy(@PathVariable long videoId,HttpServletRequest request) {
+        var row=service.playable(videoId);
+        String requestId=(String)request.getAttribute("requestId");
+        if(row==null) return ResponseEntity.status(404).cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>("VIDEO_NOT_FOUND","作品不存在或已不可见",null,requestId));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>("OK","成功",service.economy(row),requestId));
+    }
+
     @GetMapping("/api/v1/videos/{videoId}/playback")
     public ResponseEntity<ApiResponse<CreatorWorksService.Playback>> playback(@PathVariable long videoId,HttpServletRequest request) {
         var data=service.playback(videoId);
