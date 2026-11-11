@@ -36,6 +36,7 @@ public class VideoPublishService {
         if(file.status()!=1) throw new SubmissionException(409,"MEDIA_NOT_READY","文件尚未准备好");
         if(uploads.associate(fileId)!=1) throw new SubmissionException(409,"MEDIA_EXPIRED","文件已过期，请重新上传");
         if(videos.publish(fileId,owner,caption)!=1) throw new IllegalStateException("作品未写入");
+        videos.enqueueEconomy(fileId);
         return true;
     }
 }

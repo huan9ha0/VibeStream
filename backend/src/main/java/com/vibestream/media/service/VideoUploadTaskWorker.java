@@ -89,6 +89,7 @@ public class VideoUploadTaskWorker {
                 long videoId = videos.idByFile(output.file());
                 // 失去执行权则抛出异常，连同此事务中的作品和媒体关联一起回滚。
                 requireOne(work.published(job.id(), version, videoId, output.file(), output.cover()));
+                if (Math.min(info.width(), info.height()) > 480) videos.enqueueEconomy(output.file());
                 notifications.videoPublished(job.owner(), job.id(), version + 1, videoId);
             });
         } catch (InterruptedException stopped) {

@@ -140,6 +140,17 @@ CREATE TABLE `user_follow` (
     CONSTRAINT `ck_follow_not_self` CHECK (`follower_id` <> `followee_id`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='单向关注关系，反向查询即粉丝';
 
+CREATE TABLE video_economy_task (
+    video_id BIGINT NOT NULL PRIMARY KEY,
+    status VARCHAR(12) NOT NULL DEFAULT 'QUEUED',
+    attempts INT NOT NULL DEFAULT 0,
+    available_at DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3),
+    file_id BIGINT NULL,
+    KEY idx_economy_due (available_at, video_id),
+    CHECK (status IN ('QUEUED','RUNNING','READY','SKIPPED','FAILED')),
+    CHECK ((status = 'READY') = (file_id IS NOT NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- 禁止物理外键，所有表间引用统一使用逻辑关联，保留关联字段与查询索引。
 -- 引用对象是否存在、评论根/目标是否属于同一视频、文件所有权和用途、业务权限与发布状态，由应用校验。
 -- 关联写入与目标删除通过应用事务及统一的锁定/状态检查协调，不能只在事务外查询一次。
