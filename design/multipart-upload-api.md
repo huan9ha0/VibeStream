@@ -88,7 +88,7 @@ RustFS的具体兼容行为仍以本项目后续联调为准。
 ## 回收
 
 每分钟扫描uploads/tasks/前缀下最多100个未完成上传，保留分页标记。超过48小时的会话执行Abort。任务有效期固定24小时，因此不会清掉有效任务；该扫描可覆盖未记录uploadId的孤儿会话。
-本轮仅回收未完成的multipart会话。已合并的临时源对象过期回收沿用后续清理计划，需要另外接入，不能用Abort代替删除源对象。
+同时按下述规则回收已完成的临时源对象，使用DeleteObject；未完成分片仍使用Abort。
 
 ## 验证记录
 
@@ -112,3 +112,23 @@ sessionStorage按账号保存本标签页的一份未完成投稿，字段包含
 验证命令为 node --test backend/src/test/js/submission-resume.test.mjs。三项前端定向检查通过，使用实际SHA-256及分片调度，浏览器DOM/XHR/Worker消息通道使用测试替身。覆盖刷新补缺片、同名同大小不同内容拒绝、跨账号隔离、未确认提交恢复、清空和存储不可用。
 浏览器验收仍由用户进行；普通浏览器关闭标签页后sessionStorage结束，跨标签页或跨设备恢复不属于当前交付。
 参考 [sessionStorage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage) 与 [SubtleCrypto.digest](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/digest)。
+
+
+## 临时源文件回收
+
+复用MultipartUploadCleanup定时入口，每分钟分别处理一页分片会话和一页uploads/tasks/对象，每页最多100条，分页标记独立。服务重启后从头枚举，所有删除均可重试。
+
+| 对象对应的任务 | 回收条件 |
+|---|---|
+| PUBLISHED、CANCELLED、EXPIRED | 对象最后写入至少15分钟且无有效执行租约 |
+| UPLOADING、READY、FAILED | 任务已过期、无有效执行租约，且对象最后写入至少15分钟 |
+| QUEUED、PROCESSING或其他状态 | 保留，由后台先完成任务状态及结果通知 |
+| 无任务记录 | 对象最后写入至少48小时 |
+
+任何尚在使用的media_file记录（status=0/1/2）引用同一bucket/key时保留。查询任务和媒体记录均按现有对象唯一索引定位。数据库异常时停止本轮源文件扫描，不能当成孤儿删除。
+过期且未提交文案的UPLOADING任务每轮最多100条转EXPIRED并增加state_version。已提交任务的失败和过期结果仍由后台处理事务负责。
+删除前HEAD再次比较列表ETag，以当前ETag发送DeleteObject If-Match。404视为对象已消失，412视为对象变化，本轮跳过。只处理uploads/tasks/，最终视频和封面仍由原media_file生命周期管理。
+不记录永久“已清理”标记。删除后才完成的迟到上传，后续枚举仍能发现并再次回收。新对象仍保留15分钟宽限，任务有效性及可重试期限继续由服务端判断。
+
+本轮验证包括17项投稿与清理定向测试、MySQL回滚事务中的11种状态/引用组合，以及真实RustFS条件删除。旧ETag删除返回412并保留新内容，当前ETag删除成功；临时探针对象已清理，数据库测试行已回滚。没有针对已有业务对象手工触发批量回收，定时行为待用户重启后验收。
+参考 [S3条件删除](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html)。

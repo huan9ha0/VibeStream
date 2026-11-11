@@ -144,6 +144,28 @@ public interface VideoUploadTaskMapper {
         """)
     int markMultipartComplete(@Param("owner") long owner, @Param("id") long id, @Param("etag") String etag);
 
+    record SourceCleanupDecision(Boolean eligible, boolean referenced) {}
+
+    @Select("""
+        SELECT
+          (SELECT CASE
+            WHEN status IN ('PUBLISHED','CANCELLED','EXPIRED') THEN 1
+            WHEN status IN ('UPLOADING','READY','FAILED') AND expires_at<=UTC_TIMESTAMP(3) THEN 1
+            ELSE 0 END AND (lease_until IS NULL OR lease_until<=UTC_TIMESTAMP(3))
+           FROM video_upload_task WHERE bucket=#{bucket} AND object_key=#{key}) AS eligible,
+          EXISTS(SELECT 1 FROM media_file WHERE bucket=#{bucket} AND object_key=#{key}
+                 AND status IN (0,1,2)) AS referenced
+        """)
+    SourceCleanupDecision sourceCleanupDecision(@Param("bucket") String bucket, @Param("key") String key);
+
+    @Update("""
+        UPDATE video_upload_task SET status='EXPIRED',state_version=state_version+1,lease_until=NULL
+        WHERE status='UPLOADING' AND caption IS NULL AND expires_at<=UTC_TIMESTAMP(3)
+          AND (lease_until IS NULL OR lease_until<=UTC_TIMESTAMP(3))
+        ORDER BY expires_at,id LIMIT 100
+        """)
+    int expireUnsubmitted();
+
     @Insert("""
         INSERT INTO video_upload_task (
             user_id, request_id, file_name, expected_size,
