@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 @Component
@@ -80,10 +81,42 @@ public class SubmittedVideoProcessor {
         }
     }
 
+    /** 成功时由调用方负责清理返回的临时文件。输入应为已校验的正式原片。 */
+    public Optional<Path> makeEconomyCopy(Path source, VideoProbe.Info info)
+            throws IOException, InterruptedException {
+        if (Math.min(info.width(), info.height()) <= 480) return Optional.empty();
+        long originalBytes = Files.size(source);
+        Path output = Files.createTempFile("vibestream-480p-", ".mp4");
+        boolean keep = false;
+        try {
+            var process = new ProcessBuilder(ffmpeg, "-nostdin", "-y", "-v", "error",
+                    "-threads", "1", "-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0",
+                    "-use_absolute_path", "0", "-max_pixels", "16777216", "-i", source.toAbsolutePath().toString(),
+                    "-map", "0:v:0", "-map", "0:a:0?", "-filter_threads", "1",
+                    "-vf", "scale='if(gte(iw,ih),-2,480)':'if(gte(iw,ih),480,-2)'",
+                    "-c:v", "libx264", "-threads", "1", "-preset", "fast", "-crf", "26",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+                    "-movflags", "+frag_keyframe+delay_moov+default_base_moof", "-f", "mp4", "pipe:1")
+                    .redirectError(ProcessBuilder.Redirect.INHERIT)
+                    .redirectOutput(output.toFile()).start();
+            try {
+                if (!process.waitFor(120, TimeUnit.SECONDS)) throw new IOException("省流转码超时");
+                if (process.exitValue() != 0 || Files.size(output) == 0) throw new IOException("省流转码失败");
+            } finally {
+                if (process.isAlive()) process.destroyForcibly().waitFor();
+            }
+            if (Files.size(output) >= originalBytes) return Optional.empty();
+            keep = true;
+            return Optional.of(output);
+        } finally {
+            if (!keep) cleanup(output);
+        }
+    }
+
     private void makeCover(Path source, Path cover) throws IOException, InterruptedException {
         var process = new ProcessBuilder(ffmpeg, "-nostdin", "-y", "-v", "error", "-threads", "1",
                 "-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0",
-                "-max_pixels", "16777216", "-i", source.toString(), "-map", "0:v:0", "-frames:v", "1",
+                "-max_pixels", "16777216", "-i", source.toAbsolutePath().toString(), "-map", "0:v:0", "-frames:v", "1",
                 "-vf", "scale=640:640:force_original_aspect_ratio=decrease", "-threads", "1", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1")
                 .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(cover.toFile()).start();
         try {
