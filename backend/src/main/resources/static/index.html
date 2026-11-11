@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="/watch.css"><script type="module" src="/watch.js"></script>
 </head>
 <body>
-<header><strong class="brand"><b>V</b> VibeStream</strong><span class="tag">生活的每一面，都值得看见。</span><button id="account">登录</button><button id="logout" hidden>退出登录</button><small id="account-status" role="status"></small></header>
+<header><strong class="brand"><b>V</b> VibeStream</strong><span class="tag">生活的每一面，都值得看见。</span><button id="notifications-button" hidden>通知<span id="notification-dot" hidden aria-label="有未读通知"></span></button><button id="account">登录</button><button id="logout" hidden>退出登录</button><small id="account-status" role="status"></small></header>
 <main>
   <aside class="rail"><button id="nav-feed" aria-pressed="true">◉　推荐</button><button id="nav-me" aria-pressed="false">◎　我的</button><button id="nav-post" aria-pressed="false">＋　投稿</button></aside>
   <section class="feed" id="feed-screen">
@@ -78,6 +78,14 @@
       </form>
     </section>
 </main>
+<small id="notification-toast" role="status" hidden></small>
+<dialog id="notifications-dialog" aria-labelledby="notifications-title">
+  <div class="panel-title"><h2 id="notifications-title">通知</h2><button id="notifications-close" aria-label="关闭通知">×</button></div>
+  <button id="notifications-refresh">刷新</button>
+  <ul id="notification-items"></ul>
+  <small id="notification-status" role="status"></small>
+  <button id="notifications-more" hidden>加载更多</button>
+</dialog>
 <dialog id="login" aria-labelledby="auth-title"><form id="login-form"><div class="panel-title"><h2 id="auth-title">登录 VibeStream</h2><button id="dismiss" type="button" aria-label="关闭账号窗口">×</button></div>
   <label>账号<input name="username" autocomplete="username" required></label>
   <label id="register-name" hidden>昵称<input name="nickname" autocomplete="nickname" disabled required></label>

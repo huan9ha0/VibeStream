@@ -13,6 +13,7 @@ import java.util.Objects;
 @Transactional(propagation = Propagation.MANDATORY)
 public class NotificationWriteService {
     private final NotificationMapper notifications;
+    private final org.springframework.context.ApplicationEventPublisher changes;
 
     public record WriteResult(long seq, boolean created) {}
 
@@ -49,6 +50,8 @@ public class NotificationWriteService {
                 || notifications.advance(userId, seq) != 1) {
             throw new IllegalStateException("投稿结果通知写入失败");
         }
+        changes.publishEvent(new NotificationEvents.Change(userId, seq, false,
+                NotificationListService.message(type, errorCode)));
         return new WriteResult(seq, true);
     }
 }

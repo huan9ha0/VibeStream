@@ -4,6 +4,11 @@ import org.apache.ibatis.annotations.*;
 
 @Mapper
 public interface NotificationMapper {
+    record Position(long lastSeq, long readSeq) {}
+
+    @Select("SELECT last_seq AS lastSeq, read_seq AS readSeq FROM notification_state WHERE user_id = #{userId}")
+    Position position(@Param("userId") long userId);
+
     record Result(long seq, Long videoId, String errorCode) {}
 
     @Insert("""

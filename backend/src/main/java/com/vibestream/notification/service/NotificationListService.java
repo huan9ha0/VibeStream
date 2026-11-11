@@ -16,6 +16,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class NotificationListService {
     private final NotificationMapper notifications;
+    private final org.springframework.context.ApplicationEventPublisher changes;
     private static final int PAGE_SIZE = 20;
 
     public record Page(List<Item> items, String nextCursor, boolean hasMore) {}
@@ -27,6 +28,7 @@ public class NotificationListService {
         notifications.ensureState(userId);
         long cutoff = notifications.lockLastSeq(userId);
         notifications.markOpened(userId, cutoff);
+        changes.publishEvent(new NotificationEvents.Change(userId, cutoff, true, null));
         return page(userId, cutoff, cutoff);
     }
 
@@ -58,7 +60,13 @@ public class NotificationListService {
 
     private Item item(NotificationMapper.ItemRow row) {
         boolean success = "VIDEO_PUBLISHED".equals(row.type());
-        String message = success ? "作品已发布" : switch (row.errorCode() == null ? "" : row.errorCode()) {
+        return new Item(Long.toString(row.seq()), row.type(), message(row.type(), row.errorCode()),
+                success || row.taskId() == null ? null : row.taskId().toString(),
+                row.videoId() == null ? null : row.videoId().toString(), row.createdAt().toInstant(ZoneOffset.UTC));
+    }
+
+    static String message(String type, String code) {
+        return "VIDEO_PUBLISHED".equals(type) ? "作品已发布" : switch (code == null ? "" : code) {
             case "MEDIA_INVALID" -> "投稿失败，视频文件无效";
             case "MEDIA_TYPE_UNSUPPORTED" -> "投稿失败，视频编码不受支持";
             case "FILE_TOO_LARGE" -> "投稿失败，视频超过大小限制";
@@ -66,9 +74,6 @@ public class NotificationListService {
             case "SERVICE_UNAVAILABLE" -> "投稿失败，媒体处理服务暂不可用";
             default -> "投稿处理失败";
         };
-        return new Item(Long.toString(row.seq()), row.type(), message,
-                success || row.taskId() == null ? null : row.taskId().toString(),
-                row.videoId() == null ? null : row.videoId().toString(), row.createdAt().toInstant(ZoneOffset.UTC));
     }
 
     private InvalidArgumentException invalidCursor() {

@@ -13,7 +13,7 @@ import static org.mockito.Mockito.*;
 
 class NotificationListServiceTest {
     private final NotificationMapper mapper = mock(NotificationMapper.class);
-    private final NotificationListService service = new NotificationListService(mapper);
+    private final NotificationListService service = new NotificationListService(mapper, mock(org.springframework.context.ApplicationEventPublisher.class));
 
     @Test void openingMarksEntireCutoffAndNextPageKeepsOldBoundary() {
         when(mapper.lockLastSeq(7)).thenReturn(25L);

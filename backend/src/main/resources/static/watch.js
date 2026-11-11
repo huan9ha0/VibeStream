@@ -1,3 +1,4 @@
+import {setupNotifications} from './notifications.js';
 import {setupRelationLists} from './relation-lists.js';
 import {setupFollows} from './follow.js';
 import {setupVideoLikes} from './video-likes.js';
@@ -544,11 +545,14 @@ $('composer').onsubmit = async event => {
     if (active() === v) composer();
   }
 };
+const inbox = setupNotifications(request, async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
+  err => { if (err.code === 'CSRF_INVALID') csrf = null; if (err.status === 401) setUser(null); });
 function setUser(value) {
   authRevision++;
   for (const panel of panels.values()) panel.states.clear();
   const changedAccount = user?.id !== value?.id;
   user = value;
+  inbox.setUser(value?.id);
   if (changedAccount) { relationLists.reset(); follows.reset(); videoLikes.reset(); }
   syncVideoLikes();
   if (view) { renderRows(); syncLikes(view); }

@@ -43,3 +43,9 @@ form label{display:block;font-size:.9rem}textarea,input{display:block;width:100%
 #following-count:disabled,#follower-count:disabled{background:transparent;color:inherit;opacity:1;cursor:default}
 
 #auth-switch{margin-top:.75rem}#account-status:empty{display:none}#account-status{overflow-wrap:anywhere}
+
+#notification-dot{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:#d52b52;margin-left:.3rem;vertical-align:super}
+#notification-toast{position:fixed;right:1rem;bottom:1rem;z-index:8;border-radius:.5rem;background:#262630;color:white;padding:.65rem 1rem}
+#notifications-dialog{max-height:75vh;overflow:auto}
+#notification-items{list-style:none;padding:0}#notification-items li{padding:.7rem 0;border-bottom:1px solid #eee}
+#notification-items time{display:block;color:#666;font-size:.8rem}
