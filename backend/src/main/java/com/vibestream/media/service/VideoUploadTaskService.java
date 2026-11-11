@@ -36,8 +36,8 @@ import java.util.UUID;
 public class VideoUploadTaskService {
     private static final long MULTIPART_THRESHOLD = 16L * 1024 * 1024;
     private static final int PART_SIZE_BYTES = 8 * 1024 * 1024;
-    @Value("${storage.multipart.enabled:false}")
-    private boolean multipartEnabled;
+    @Value("${storage.multipart.enabled:true}")
+    private boolean multipartEnabled = true;
 
     private static final long MAX_BYTES = 100L * 1024 * 1024;
     private final VideoUploadTaskMapper tasks;
@@ -110,6 +110,9 @@ public class VideoUploadTaskService {
         }
         var task = tasks.findOwned(userId, taskId);
         if (alreadySubmitted(task, caption)) return;
+        if ("MULTIPART".equals(task.getUploadMode()) && task.getSourceEtag() == null) {
+            throw new SubmissionException(409, "UPLOAD_NOT_COMPLETE", "请先完成分片合并");
+        }
         HeadObjectResponse object;
         try {
             object = storage.headObject(HeadObjectRequest.builder()
@@ -218,6 +221,7 @@ public class VideoUploadTaskService {
         try {
             uploadId = storage.createMultipartUpload(CreateMultipartUploadRequest.builder()
                     .bucket(task.getBucket()).key(task.getObjectKey()).contentType("video/mp4")
+                    .metadata(java.util.Map.of("vibestream-task-id", task.getId().toString()))
                     .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(10))
                             .apiCallAttemptTimeout(Duration.ofSeconds(5)))
                     .build()).uploadId();

@@ -1,3 +1,4 @@
+import {uploadMultipart} from './multipart-upload.js';
 const $ = id => document.getElementById(id);
 const maxBytes = 100 * 1024 * 1024;
 
@@ -12,7 +13,7 @@ function upload(file, credentials, onProgress) {
       if (e.lengthComputable) onProgress(Math.floor(100 * e.loaded / e.total));
     };
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.getResponseHeader('ETag'));
       else reject(new Error('文件上传失败，请重试获取新的上传地址'));
     };
     xhr.onerror = xhr.ontimeout = xhr.onabort = () => reject(new Error('上传未确认，请重试'));
@@ -20,7 +21,7 @@ function upload(file, credentials, onProgress) {
   });
 }
 
-export function setupSubmission({ownerId, login, token, authError, createTask, submitTask, accepted}) {
+export function setupSubmission({ownerId, login, token, authError, createTask, submitTask, multipart, accepted}) {
   let file, url, attempt, ready = false, busy = false;
   const preview = $('post-preview'), form = $('post-form'), status = $('post-status');
   function buttons() {
@@ -92,10 +93,16 @@ export function setupSubmission({ownerId, login, token, authError, createTask, s
           const progress = $('post-progress');
           progress.hidden = false; progress.value = 0;
           status.textContent = '上传中 0%';
-          await upload(file, task.upload, percent => {
+          const onProgress = percent => {
             progress.value = percent;
             status.textContent = percent < 100 ? '上传中 ' + percent + '%' : '正在确认文件上传…';
-          });
+          };
+          if (task.upload.mode === 'MULTIPART') {
+            await uploadMultipart(file, task, csrf, multipart, upload, checkOwner, onProgress,
+              () => { status.textContent = '分片已上传，正在合并…'; });
+          } else {
+            await upload(file, task.upload, onProgress);
+          }
           progress.value = 100;
         }
         current.uploaded = true;
@@ -108,7 +115,7 @@ export function setupSubmission({ownerId, login, token, authError, createTask, s
       accepted();
     } catch (err) {
       if (err.status >= 400 && err.status < 500) current.submittedCaption = null;
-      if (['UPLOAD_TASK_EXPIRED','UPLOAD_TASK_CANCELLED','UPLOAD_TASK_NOT_FOUND','SUBMISSION_NOT_SUPPORTED'].includes(err.code)) {
+      if (['UPLOAD_TASK_EXPIRED','UPLOAD_TASK_CANCELLED','UPLOAD_TASK_NOT_FOUND','SUBMISSION_NOT_SUPPORTED','MULTIPART_UPLOAD_GONE'].includes(err.code)) {
         attempt = null;
       } else if (err.code === 'UPLOAD_NOT_COMPLETE' || err.code === 'MEDIA_INVALID') {
         current.uploaded = false;

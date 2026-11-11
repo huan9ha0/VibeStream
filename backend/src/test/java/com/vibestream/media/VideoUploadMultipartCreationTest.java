@@ -70,6 +70,7 @@ class VideoUploadMultipartCreationTest {
 
     @Test
     void originalRequestReusesStoredUploadEvenWhenFlagIsOff() {
+        ReflectionTestUtils.setField(service, "multipartEnabled", false);
         when(tasks.findByRequest(7L, requestId.toString())).thenReturn(saved);
         var result = service.create(7, request);
         assertFalse(result.created());

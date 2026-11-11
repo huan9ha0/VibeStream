@@ -1,13 +1,13 @@
 # 分片上传增量设计
 
-2026-11-11。当前实现到创建分片任务，分片签名、上传、合并和续传尚待接入。
+2026-11-11。已接入创建、分片签名、分片查询、前端上传、合并确认和同页面失败补传。刷新页面后的任务恢复待下一阶段实现。
 
 ## 数据及开关
 
 本机已于2026-11-11执行 [任务表增量 SQL](../database/alter-upload-task-multipart.sql)，原有两条记录均为 SINGLE。本机勿重复执行；其他已有任务表的环境先执行一次再启动更新后的后端。
 新增 upload_mode、multipart_upload_id、part_size_bytes 三个字段。旧记录默认 SINGLE；初始化暂用已有 lease_until、state_version 协调，不增加分片明细表。
 
-storage.multipart.enabled 默认为 false。前端支持分片且合并/续传/回收就绪后再开启，例如环境变量 STORAGE_MULTIPART_ENABLED=true。
+storage.multipart.enabled 默认为 true，可用环境变量 STORAGE_MULTIPART_ENABLED=false 关闭新任务的分片选择。
 开启时，新增任务的文件大小达到16 MiB采用 MULTIPART，每片8 MiB。文件最大100 MiB和时长60秒继续沿用现有实现。本轮阈值属于初始开发参数，尚未实测调优。
 任务一旦创建，其上传模式和分片大小固定；重复请求复用数据库记录，不能因开关调整而改变已有任务的上传方式。
 
@@ -63,9 +63,39 @@ flowchart TD
 - 同一任务并发初始化最多采用一个会话；竞争者读取已保存的编号，尚未完成返回503 UPLOAD_INITIALIZING，使用原requestId重试。
 - 明确保存0行时尝试Abort本次未采用会话，不能把旧执行者结果写回任务。
 - 保存抛异常时可能已提交，不立即Abort该编号，避免破坏已经采用的会话；原请求重试查询任务确认。
-- 创建请求超时、进程在创建成功与保存之间崩溃，可能留下数据库未记录的会话。后续分片回收必须覆盖此类孤儿上传，完成回收前保持开关关闭。本轮不宣称跨MySQL/RustFS恰好创建一次。
-- 已有投稿前端继续普通直传。下一步接分片签名/上传、合并、断点续传，再开启分片模式验收。
-- 本轮已通过19项定向检查，并应用本机数据库增量、核对旧任务默认值。尚未进行真实RustFS分片联调。
+- 创建请求超时、进程在创建成功与保存之间崩溃，可能留下数据库未记录的会话。后续分片回收必须覆盖此类孤儿上传，已接入专用前缀未完成会话扫描，48小时后Abort，覆盖孤儿上传；不宣称跨MySQL/RustFS恰好创建一次。
+- 投稿前端按mode选择普通或分片上传，每批最多3片并行，重试时查询服务端已上传分片；刷新恢复待实现。
+- 创建阶段已通过19项定向检查并应用本机数据库增量。后续链路验证见文末。
 
 参考 [S3 multipart流程](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html)。
 RustFS的具体兼容行为仍以本项目后续联调为准。
+
+
+## 分片传输接口
+
+以下路径前缀为 /api/v1/media/upload-tasks/{taskId}，沿用登录和写操作CSRF。只能操作本人任务，取消或过期任务拒绝继续上传。
+
+| 接口 | 请求/返回 |
+|---|---|
+| GET /parts | 返回 {completed, parts:[{partNumber,etag,sizeBytes}]}。从RustFS读取，成功合并后返回completed=true及空parts |
+| POST /parts/urls | 请求 {partNumbers:[1,2,3]}，每批1至3个合法、不同编号。返回 {items:[{partNumber,url,expiresAt,headers}]} |
+| POST /multipart/complete | 请求 {parts:[{partNumber,etag}]}，按编号连续排列。成功204，无响应体 |
+
+上传成功后浏览器从ETag响应头保存分片版本。合并时后端核对实际分片数、逐片大小和ETag，再调用SDK合并。合并结果用HEAD核对总大小及任务元数据，保存source_etag后才允许submit。
+如果合并已成功但响应或数据库确认丢失，重复complete可先核对最终对象并确认，不重复上传；此时允许空parts。RustFS uploadId用完后的重复合并也按最终对象恢复。
+小文件继续普通PUT；大文件file.slice后每批最多3个上传，失败后等本批请求全部结束。重试查询parts并跳过大小正确的已成功分片，缺失或大小异常的片重新签名上传。合并后仍走原submit后台发布和用户通知。
+
+## 回收
+
+每分钟扫描uploads/tasks/前缀下最多100个未完成上传，保留分页标记。超过48小时的会话执行Abort。任务有效期固定24小时，因此不会清掉有效任务；该扫描可覆盖未记录uploadId的孤儿会话。
+本轮仅回收未完成的multipart会话。已合并的临时源对象过期回收沿用后续清理计划，需要另外接入，不能用Abort代替删除源对象。
+
+## 验证记录
+
+- 23项投稿相关定向检查通过，覆盖归属、分片编号、大小、初始化并发及重复合并确认。
+- 真实RustFS签名UploadPart、ListParts、CompleteMultipartUpload及下载校验通过。
+- 使用桌面test001.mp4，22202336字节。上传两片后重建客户端并查询，恢复仅发送第三片5425120字节。合并后SHA-256与原文件相同，测试对象已清理。
+- 前端脚本模拟一片失败后重试，发送编号为2、3、3，已成功的2未重复发送。
+- 浏览器页面及端到端自动发布由用户验收。后端可重启后再使用大于等于16MiB的样本投稿。
+
+本机联调复现可设置RUN_LOCAL_S3=true及RUSTFS_ACCESS_KEY/RUSTFS_SECRET_KEY，运行MultipartUploadIT。测试只写随机临时对象，不写任务数据库；任务Mapper与用户查询以Mock隔离。浏览器CORS及数据库合并确认仍由页面验收覆盖。

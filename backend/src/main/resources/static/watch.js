@@ -688,6 +688,13 @@ const submission = setupSubmission({
     else if (err.code === 'CSRF_INVALID') csrf = null;
   },
   createTask:(body,token) => request('/media/upload-tasks', postOptions(body,token)),
+  multipart:{
+    parts:id => request('/media/upload-tasks/' + encodeURIComponent(id) + '/parts'),
+    sign:(id,partNumbers,token) => request('/media/upload-tasks/' + encodeURIComponent(id) + '/parts/urls',
+      postOptions({partNumbers},token)),
+    complete:(id,parts,token) => request('/media/upload-tasks/' + encodeURIComponent(id) + '/multipart/complete',
+      postOptions({parts},token))
+  },
   submitTask:(id,caption,token) => request('/media/upload-tasks/' + encodeURIComponent(id) + '/submit',
     postOptions({caption},token), 202),
   accepted:() => {

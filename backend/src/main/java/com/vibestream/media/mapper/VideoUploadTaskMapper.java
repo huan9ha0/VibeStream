@@ -25,6 +25,7 @@ public interface VideoUploadTaskMapper {
         private String status;
         private String uploadMode = "SINGLE";
         private String multipartUploadId;
+        private String sourceEtag;
         private Integer partSizeBytes;
         private LocalDateTime expiresAt;
         private Long videoFileId;
@@ -47,6 +48,7 @@ public interface VideoUploadTaskMapper {
                status,
                upload_mode AS uploadMode,
                multipart_upload_id AS multipartUploadId,
+               source_etag AS sourceEtag,
                part_size_bytes AS partSizeBytes,
                expires_at AS expiresAt,
                video_file_id AS videoFileId,
@@ -76,6 +78,7 @@ public interface VideoUploadTaskMapper {
                status,
                upload_mode AS uploadMode,
                multipart_upload_id AS multipartUploadId,
+               source_etag AS sourceEtag,
                part_size_bytes AS partSizeBytes,
                expires_at AS expiresAt,
                video_file_id AS videoFileId,
@@ -133,6 +136,13 @@ public interface VideoUploadTaskMapper {
           AND status = 'UPLOADING' AND multipart_upload_id IS NULL
         """)
     void releaseMultipartInitialization(@Param("id") long id, @Param("version") long version);
+
+    @Update("""
+        UPDATE video_upload_task SET source_etag=#{etag},state_version=state_version+1
+        WHERE id=#{id} AND user_id=#{owner} AND status='UPLOADING' AND caption IS NULL
+          AND upload_mode='MULTIPART' AND source_etag IS NULL AND expires_at>UTC_TIMESTAMP(3)
+        """)
+    int markMultipartComplete(@Param("owner") long owner, @Param("id") long id, @Param("etag") String etag);
 
     @Insert("""
         INSERT INTO video_upload_task (
