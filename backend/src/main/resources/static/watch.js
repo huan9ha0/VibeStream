@@ -6,9 +6,10 @@ import {setupProfiles} from './profile.js';
 import {setupSubmission} from './submission.js';
 const $ = id => document.getElementById(id);
 const api = '/api/v1';
-async function request(path, options = {}) {
+async function request(path, options = {}, expectedStatus) {
   const res = await fetch(api + path, {credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...options});
-  if (res.status === 204) return;
+  if (res.ok && expectedStatus && res.status !== expectedStatus) throw new Error('请求结果未确认，请重试');
+  if (res.status === 204 || (expectedStatus === 202 && res.status === 202)) return;
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.message || '请求失败，请稍后重试'), {status: res.status, code: body.code});
   return body.data;
@@ -680,17 +681,20 @@ const profiles = setupProfiles(request,() => user?.id, {
   }
 });
 const submission = setupSubmission({
-  signedIn:() => Boolean(user), login:showLogin,
+  ownerId:() => user?.id, login:showLogin,
   token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
   authError:err => {
     if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
     else if (err.code === 'CSRF_INVALID') csrf = null;
   },
-  publish:(id,caption,token) => request('/videos',postOptions({videoFileId:id,caption},token))
+  createTask:(body,token) => request('/media/upload-tasks', postOptions(body,token)),
+  submitTask:(id,caption,token) => request('/media/upload-tasks/' + encodeURIComponent(id) + '/submit',
+    postOptions({caption},token), 202),
+  accepted:() => {
+    $('submitted-note').hidden = false;
+    location.hash = 'feed';
+  }
 });
-if (new URLSearchParams(location.search).get('published') === '1') {
-  $('published-note').hidden = false; history.replaceState(null,'','/index.html');
-}
 const videoLikes = setupVideoLikes({
   active, signedIn:() => !!user, login:showLogin, request,
   token:async () => (csrf ??= (await request('/auth/csrf')).csrfToken),

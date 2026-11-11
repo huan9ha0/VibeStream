@@ -10,7 +10,7 @@
 <main>
   <aside class="rail"><button id="nav-feed" aria-pressed="true">◉　推荐</button><button id="nav-me" aria-pressed="false">◎　我的</button><button id="nav-post" aria-pressed="false">＋　投稿</button></aside>
   <section class="feed" id="feed-screen">
-    <p id="published-note" hidden role="status">作品已发布</p>
+    <p id="submitted-note" hidden role="status">投稿已提交，处理结果会通过通知告诉你。</p>
     <div class="title"><h1 id="player-heading">为你推荐</h1><a href="#feed" id="back-profile" hidden>返回主页</a><span id="position"></span></div>
     <div class="watch">
       <section class="stage" aria-label="视频播放区">
@@ -74,7 +74,7 @@
         <textarea id="post-caption" rows="3" placeholder="想和大家分享什么？"></textarea>
         <progress id="post-progress" max="100" hidden aria-label="视频上传进度"></progress>
         <p id="post-status" role="status" aria-live="polite"></p>
-        <div class="bar"><button id="post-clear" type="button">清空</button><button id="post-send" class="primary" disabled>发布作品</button></div>
+        <div class="bar"><button id="post-clear" type="button">清空</button><button id="post-send" class="primary" disabled>提交投稿</button></div>
       </form>
     </section>
 </main>
