@@ -23,6 +23,9 @@ public interface VideoUploadTaskMapper {
         private String bucket;
         private String objectKey;
         private String status;
+        private String uploadMode = "SINGLE";
+        private String multipartUploadId;
+        private Integer partSizeBytes;
         private LocalDateTime expiresAt;
         private Long videoFileId;
         private String caption;
@@ -42,6 +45,9 @@ public interface VideoUploadTaskMapper {
                bucket,
                object_key AS objectKey,
                status,
+               upload_mode AS uploadMode,
+               multipart_upload_id AS multipartUploadId,
+               part_size_bytes AS partSizeBytes,
                expires_at AS expiresAt,
                video_file_id AS videoFileId,
                caption,
@@ -68,6 +74,9 @@ public interface VideoUploadTaskMapper {
                bucket,
                object_key AS objectKey,
                status,
+               upload_mode AS uploadMode,
+               multipart_upload_id AS multipartUploadId,
+               part_size_bytes AS partSizeBytes,
                expires_at AS expiresAt,
                video_file_id AS videoFileId,
                caption,
@@ -95,15 +104,45 @@ public interface VideoUploadTaskMapper {
               @Param("version") long version, @Param("etag") String etag,
               @Param("caption") String caption);
 
+    @Update("""
+        UPDATE video_upload_task
+        SET lease_until = UTC_TIMESTAMP(3) + INTERVAL 30 SECOND,
+            state_version = state_version + 1
+        WHERE id = #{id} AND state_version = #{version}
+          AND upload_mode = 'MULTIPART' AND multipart_upload_id IS NULL
+          AND status = 'UPLOADING' AND caption IS NULL AND expires_at > UTC_TIMESTAMP(3)
+          AND (lease_until IS NULL OR lease_until <= UTC_TIMESTAMP(3))
+        """)
+    int claimMultipartInitialization(@Param("id") long id, @Param("version") long version);
+
+    @Update("""
+        UPDATE video_upload_task
+        SET multipart_upload_id = #{uploadId}, lease_until = NULL,
+            state_version = state_version + 1
+        WHERE id = #{id} AND state_version = #{version}
+          AND upload_mode = 'MULTIPART' AND multipart_upload_id IS NULL
+          AND status = 'UPLOADING' AND caption IS NULL AND expires_at > UTC_TIMESTAMP(3)
+          AND lease_until > UTC_TIMESTAMP(3)
+        """)
+    int saveMultipartUpload(@Param("id") long id, @Param("version") long version,
+                            @Param("uploadId") String uploadId);
+
+    @Update("""
+        UPDATE video_upload_task SET lease_until = NULL
+        WHERE id = #{id} AND state_version = #{version}
+          AND status = 'UPLOADING' AND multipart_upload_id IS NULL
+        """)
+    void releaseMultipartInitialization(@Param("id") long id, @Param("version") long version);
+
     @Insert("""
         INSERT INTO video_upload_task (
             user_id, request_id, file_name, expected_size,
-            bucket, object_key, status, expires_at
+            bucket, object_key, status, expires_at, upload_mode, part_size_bytes
         )
         VALUES (
             #{userId}, #{requestId}, #{fileName}, #{expectedSize},
             #{bucket}, #{objectKey}, 'UPLOADING',
-            UTC_TIMESTAMP(3) + INTERVAL 24 HOUR
+            UTC_TIMESTAMP(3) + INTERVAL 24 HOUR, #{uploadMode}, #{partSizeBytes}
         )
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")

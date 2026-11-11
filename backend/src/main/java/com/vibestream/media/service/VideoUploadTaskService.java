@@ -11,10 +11,13 @@ import com.vibestream.user.mapper.AppUserMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import lombok.extern.slf4j.Slf4j;
 
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -29,7 +32,13 @@ import java.util.Locale;
 import java.util.UUID;
 
 @Service
+@Slf4j
 public class VideoUploadTaskService {
+    private static final long MULTIPART_THRESHOLD = 16L * 1024 * 1024;
+    private static final int PART_SIZE_BYTES = 8 * 1024 * 1024;
+    @Value("${storage.multipart.enabled:false}")
+    private boolean multipartEnabled;
+
     private static final long MAX_BYTES = 100L * 1024 * 1024;
     private final VideoUploadTaskMapper tasks;
     private final AppUserMapper users;
@@ -69,6 +78,10 @@ public class VideoUploadTaskService {
         task.setRequestId(requestId);
         task.setFileName(request.fileName());
         task.setExpectedSize(request.sizeBytes());
+        if (multipartEnabled && request.sizeBytes() >= MULTIPART_THRESHOLD) {
+            task.setUploadMode("MULTIPART");
+            task.setPartSizeBytes(PART_SIZE_BYTES);
+        }
         task.setBucket(bucket);
         task.setObjectKey("uploads/tasks/" + userId + "/" + UUID.randomUUID() + ".mp4");
         try {
@@ -178,8 +191,75 @@ public class VideoUploadTaskService {
     }
 
     private Creation result(VideoUploadTaskMapper.Task task, boolean created) {
-        UploadCredentials upload = "UPLOADING".equals(task.getStatus()) ? signUpload(task) : null;
+        UploadCredentials upload = null;
+        if ("UPLOADING".equals(task.getStatus())) {
+            if ("MULTIPART".equals(task.getUploadMode())) {
+                task = initializeMultipart(task);
+                upload = UploadCredentials.multipart(task.getPartSizeBytes());
+            } else {
+                upload = signUpload(task);
+            }
+        }
         return new Creation(task, created, upload);
+    }
+
+    private VideoUploadTaskMapper.Task initializeMultipart(VideoUploadTaskMapper.Task task) {
+        if (task.getMultipartUploadId() != null) return task;
+        long version = task.getStateVersion() + 1;
+        // 先短暂领取初始化权，再调用存储。网络等待不占数据库事务。
+        if (tasks.claimMultipartInitialization(task.getId(), task.getStateVersion()) != 1) {
+            var current = tasks.findOwned(task.getUserId(), task.getId());
+            if (current != null && "UPLOADING".equals(current.getStatus())
+                    && Boolean.TRUE.equals(current.getFresh()) && current.getMultipartUploadId() != null) return current;
+            throw new SubmissionException(503, "UPLOAD_INITIALIZING", "上传任务正在准备，请使用原请求编号重试");
+        }
+
+        String uploadId;
+        try {
+            uploadId = storage.createMultipartUpload(CreateMultipartUploadRequest.builder()
+                    .bucket(task.getBucket()).key(task.getObjectKey()).contentType("video/mp4")
+                    .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(10))
+                            .apiCallAttemptTimeout(Duration.ofSeconds(5)))
+                    .build()).uploadId();
+            if (uploadId == null || uploadId.isBlank() || uploadId.length() > 2048) {
+                throw new IllegalStateException("对象存储未返回有效的分片上传编号");
+            }
+        } catch (RuntimeException failure) {
+            releaseInitialization(task.getId(), version);
+            if (failure instanceof SdkException sdk) throw storageFailure(sdk);
+            throw failure;
+        }
+
+        // 数据库抛异常时，保存可能已经成功。保留会话供原请求重试确认。
+        // 仅在明确更新0行时中止本次创建的会话，防止损坏已被保存的会话。
+        if (tasks.saveMultipartUpload(task.getId(), version, uploadId) != 1) {
+            try {
+                storage.abortMultipartUpload(AbortMultipartUploadRequest.builder()
+                        .bucket(task.getBucket()).key(task.getObjectKey()).uploadId(uploadId)
+                        .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(5))).build());
+            } catch (SdkException failure) {
+                log.warn("清理未采用的分片上传失败 taskId={}", task.getId(), failure);
+            } finally {
+                releaseInitialization(task.getId(), version);
+            }
+            throw new SubmissionException(409, "UPLOAD_TASK_CHANGED", "任务状态已变化，请重试");
+        }
+        var current = tasks.findOwned(task.getUserId(), task.getId());
+        if (current == null || current.getMultipartUploadId() == null) {
+            throw new IllegalStateException("分片上传任务无法读取");
+        }
+        if (!"UPLOADING".equals(current.getStatus()) || !Boolean.TRUE.equals(current.getFresh())) {
+            throw new SubmissionException(409, "UPLOAD_TASK_CHANGED", "任务状态已变化，请重试");
+        }
+        return current;
+    }
+
+    private void releaseInitialization(long taskId, long version) {
+        try {
+            tasks.releaseMultipartInitialization(taskId, version);
+        } catch (RuntimeException failure) {
+            log.warn("释放分片初始化权失败，将在到期后恢复 taskId={}", taskId, failure);
+        }
     }
 
     private UploadCredentials signUpload(VideoUploadTaskMapper.Task task) {
