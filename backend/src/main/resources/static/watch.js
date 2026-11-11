@@ -554,6 +554,7 @@ function setUser(value) {
   const changedAccount = user?.id !== value?.id;
   user = value;
   inbox.setUser(value?.id);
+  if (changedAccount) submission.authChanged();
   if (changedAccount) { relationLists.reset(); follows.reset(); videoLikes.reset(); }
   syncVideoLikes();
   if (view) { renderRows(); syncLikes(view); }
