@@ -1,5 +1,7 @@
 package com.vibestream.video.playstats;
 
+import com.vibestream.video.playstats.PlayStatsRedisStore.DirtyMember;
+
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -16,7 +18,7 @@ class PlayStatsDatesTest {
 
         assertEquals(
                 LocalDate.of(2026, 11, 13),
-                PlayStatsDates.dateOf(instant)
+                PlayStatsService.dateOf(instant)
         );
     }
 
@@ -24,27 +26,27 @@ class PlayStatsDatesTest {
     void retentionDeadlineIsAtLeastEightDaysAfterDateCloses() {
         LocalDate date = LocalDate.of(2026, 11, 13);
         Instant close = date.plusDays(1)
-                .atStartOfDay(PlayStatsDates.BEIJING)
+                .atStartOfDay(PlayStatsService.BEIJING)
                 .toInstant();
 
         assertEquals(
-                close.plus(PlayStatsDates.RETENTION_DAYS, ChronoUnit.DAYS),
-                PlayStatsDates.retentionDeadline(date)
+                close.plus(PlayStatsService.RETENTION_DAYS, ChronoUnit.DAYS),
+                PlayStatsService.retentionDeadline(date)
         );
     }
 
     @Test
     void parsesOnlyCanonicalDirtyMembers() {
         assertEquals(
-                new PlayStatsDirtyMember(LocalDate.of(2026, 11, 13), 7),
-                PlayStatsDates.parseMember("2026-11-13:7")
+                new DirtyMember(LocalDate.of(2026, 11, 13), 7),
+                PlayStatsRedisStore.parseMember("2026-11-13:7")
         );
-        assertNull(PlayStatsDates.parseMember(null));
-        assertNull(PlayStatsDates.parseMember("bad"));
-        assertNull(PlayStatsDates.parseMember("2026-11-13:0"));
-        assertNull(PlayStatsDates.parseMember("2026-11-13:07"));
-        assertNull(PlayStatsDates.parseMember("2026-11-13:-1"));
-        assertNull(PlayStatsDates.parseMember("2026-11-13:1:2"));
-        assertNull(PlayStatsDates.parseMember("2026-13-40:1"));
+        assertNull(PlayStatsRedisStore.parseMember(null));
+        assertNull(PlayStatsRedisStore.parseMember("bad"));
+        assertNull(PlayStatsRedisStore.parseMember("2026-11-13:0"));
+        assertNull(PlayStatsRedisStore.parseMember("2026-11-13:07"));
+        assertNull(PlayStatsRedisStore.parseMember("2026-11-13:-1"));
+        assertNull(PlayStatsRedisStore.parseMember("2026-11-13:1:2"));
+        assertNull(PlayStatsRedisStore.parseMember("2026-13-40:1"));
     }
 }

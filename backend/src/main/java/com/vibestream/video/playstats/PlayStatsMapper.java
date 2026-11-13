@@ -8,6 +8,10 @@ import java.util.List;
 
 @Mapper
 public interface PlayStatsMapper {
+    record Snapshot(java.time.LocalDate playDate, long videoId, long pv, long uv) {
+        String member() { return PlayStatsRedisStore.member(playDate, videoId); }
+    }
+
 
     /**
      * Redis 中的累计值只增不减，使用 GREATEST 保证重复提交或乱序提交不会回退。
@@ -41,5 +45,5 @@ public interface PlayStatsMapper {
                 )
             </script>
             """)
-    int upsert(@Param("snapshots") List<PlayStatsSnapshot> snapshots);
+    int upsert(@Param("snapshots") List<Snapshot> snapshots);
 }

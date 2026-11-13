@@ -1,7 +1,13 @@
 package com.vibestream.video.playstats;
 
+import com.vibestream.video.playstats.PlayStatsMapper.Snapshot;
+
+import com.vibestream.video.playstats.PlayStatsRedisStore.DirtyMember;
+
 import com.vibestream.common.exception.InvalidArgumentException;
-import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -21,8 +27,18 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class PlayStatsService {
+    static final java.time.ZoneId BEIJING = java.time.ZoneId.of("Asia/Shanghai");
+    static final int RETENTION_DAYS = 8;
+
+    static LocalDate dateOf(Instant instant) {
+        return instant.atZone(BEIJING).toLocalDate();
+    }
+
+    static Instant retentionDeadline(LocalDate date) {
+        return date.plusDays(1L + RETENTION_DAYS).atStartOfDay(BEIJING).toInstant();
+    }
+
 
     private static final int BATCH_SIZE = 100;
     private static final int MAX_BATCHES_PER_RUN = 5;
@@ -36,7 +52,15 @@ public class PlayStatsService {
     );
 
     private final PlayStatsRedisStore store;
-    private final PlayStatsFlushWriter flushWriter;
+    private final PlayStatsMapper mapper;
+    private final TransactionTemplate transactions;
+
+    public PlayStatsService(PlayStatsRedisStore store, PlayStatsMapper mapper, PlatformTransactionManager manager) {
+        this.store = store;
+        this.mapper = mapper;
+        this.transactions = new TransactionTemplate(manager);
+        transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
 
     /**
      * 记录一次有效播放。调用方必须已经校验视频存在且可播放。
@@ -59,8 +83,8 @@ public class PlayStatsService {
         }
 
         Instant now = Instant.now();
-        LocalDate playDate = PlayStatsDates.dateOf(acceptedAt);
-        LocalDate today = PlayStatsDates.dateOf(now);
+        LocalDate playDate = dateOf(acceptedAt);
+        LocalDate today = dateOf(now);
 
         if (playDate.isAfter(today)) {
             throw new InvalidArgumentException("播放日期不能晚于北京时间今天");
@@ -70,7 +94,7 @@ public class PlayStatsService {
             throw new InvalidArgumentException("播放时间不能晚于当前时间");
         }
 
-        if (!now.isBefore(PlayStatsDates.retentionDeadline(playDate))) {
+        if (!now.isBefore(retentionDeadline(playDate))) {
             throw new InvalidArgumentException("播放日期已超出支持窗口");
         }
 
@@ -81,15 +105,15 @@ public class PlayStatsService {
      * 处理一轮 dirty 统计，返回本轮提交的快照数量。
      */
     public int flushOnce() {
-        List<PlayStatsDirtyMember> members = store.dirtyMembers(BATCH_SIZE);
+        List<DirtyMember> members = store.dirtyMembers(BATCH_SIZE);
 
         if (members.isEmpty()) {
             return 0;
         }
 
-        List<PlayStatsSnapshot> snapshots = new ArrayList<>(members.size());
+        List<Snapshot> snapshots = new ArrayList<>(members.size());
 
-        for (PlayStatsDirtyMember member : members) {
+        for (DirtyMember member : members) {
             try {
                 snapshots.add(store.snapshot(member));
             } catch (RuntimeException exception) {
@@ -103,7 +127,14 @@ public class PlayStatsService {
             return 0;
         }
 
-        flushWriter.write(snapshots);
+        transactions.executeWithoutResult(tx -> mapper.upsert(snapshots));
+        for (var snapshot : snapshots) {
+            try {
+                store.ack(snapshot);
+            } catch (RuntimeException failure) {
+                log.warn("播放统计已提交，Redis 确认将在下一轮重试：{}", snapshot.member(), failure);
+            }
+        }
         return snapshots.size();
     }
 

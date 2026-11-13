@@ -1,5 +1,9 @@
 package com.vibestream.video.playstats;
 
+import com.vibestream.video.playstats.PlayStatsMapper.Snapshot;
+
+import com.vibestream.video.playstats.PlayStatsRedisStore.DirtyMember;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -31,7 +35,7 @@ class PlayStatsRedisStoreTest {
         ), call.keys());
         assertArrayEquals(
                 new Object[]{"user:abc", "1234", "2026-11-13:7",
-                        Long.toString(PlayStatsDates.retentionDeadlineEpochSecond(DATE))},
+                        Long.toString(PlayStatsService.retentionDeadline(DATE).getEpochSecond())},
                 call.args()
         );
 
@@ -47,9 +51,9 @@ class PlayStatsRedisStoreTest {
         var redis = new CapturingRedis(List.of("12", "34"));
         var store = new PlayStatsRedisStore(redis);
 
-        var snapshot = store.snapshot(new PlayStatsDirtyMember(DATE, 7));
+        var snapshot = store.snapshot(new DirtyMember(DATE, 7));
 
-        assertEquals(new PlayStatsSnapshot(DATE, 7, 12, 34), snapshot);
+        assertEquals(new Snapshot(DATE, 7, 12, 34), snapshot);
 
         var call = redis.calls.get(0);
         assertEquals(List.of(
@@ -71,8 +75,8 @@ class PlayStatsRedisStoreTest {
         var keys = store.dirtyMembers(100);
 
         assertEquals(List.of(
-                new PlayStatsDirtyMember(DATE, 7),
-                new PlayStatsDirtyMember(LocalDate.of(2026, 11, 14), 8)
+                new DirtyMember(DATE, 7),
+                new DirtyMember(LocalDate.of(2026, 11, 14), 8)
         ), keys);
 
         var select = redis.calls.get(0);
@@ -91,7 +95,7 @@ class PlayStatsRedisStoreTest {
         var redis = new CapturingRedis(1L);
         var store = new PlayStatsRedisStore(redis);
 
-        assertTrue(store.ack(new PlayStatsSnapshot(DATE, 7, 12, 34), 999L));
+        assertTrue(store.ack(new Snapshot(DATE, 7, 12, 34), 999L));
 
         var call = redis.calls.get(0);
         assertEquals(List.of(
@@ -103,7 +107,7 @@ class PlayStatsRedisStoreTest {
                 "12",
                 "2026-11-13:7",
                 "999",
-                Long.toString(PlayStatsDates.retentionDeadlineEpochSecond(DATE))
+                Long.toString(PlayStatsService.retentionDeadline(DATE).getEpochSecond())
         }, call.args());
 
         String script = call.script().getScriptAsString();
@@ -117,7 +121,7 @@ class PlayStatsRedisStoreTest {
         var redis = new CapturingRedis(0L);
         var store = new PlayStatsRedisStore(redis);
 
-        assertFalse(store.ack(new PlayStatsSnapshot(DATE, 7, 12, 34), 999L));
+        assertFalse(store.ack(new Snapshot(DATE, 7, 12, 34), 999L));
 
         String script = redis.calls.get(0).script().getScriptAsString();
         assertTrue(script.contains("ZADD"));

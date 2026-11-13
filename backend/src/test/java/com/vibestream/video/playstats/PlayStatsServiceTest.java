@@ -1,5 +1,9 @@
 package com.vibestream.video.playstats;
 
+import com.vibestream.video.playstats.PlayStatsMapper.Snapshot;
+
+import com.vibestream.video.playstats.PlayStatsRedisStore.DirtyMember;
+
 import com.vibestream.common.exception.InvalidArgumentException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -18,13 +22,14 @@ import static org.mockito.Mockito.*;
 class PlayStatsServiceTest {
 
     private final PlayStatsRedisStore store = mock(PlayStatsRedisStore.class);
-    private final PlayStatsFlushWriter writer = mock(PlayStatsFlushWriter.class);
-    private final PlayStatsService service = new PlayStatsService(store, writer);
+    private final PlayStatsMapper mapper = mock(PlayStatsMapper.class);
+    private final org.springframework.transaction.PlatformTransactionManager manager = mock(org.springframework.transaction.PlatformTransactionManager.class);
+    private final PlayStatsService service = new PlayStatsService(store, mapper, manager);
 
     @Test
     void recordWritesOnlyRedisWithBeijingDate() {
         Instant acceptedAt = Instant.now().minusSeconds(30);
-        LocalDate expectedDate = PlayStatsDates.dateOf(acceptedAt);
+        LocalDate expectedDate = PlayStatsService.dateOf(acceptedAt);
 
         service.record(9, "user:123", acceptedAt);
 
@@ -34,7 +39,7 @@ class PlayStatsServiceTest {
                 eq("user:123"),
                 anyLong()
         );
-        verifyNoInteractions(writer);
+        verifyNoInteractions(mapper);
     }
 
     @ParameterizedTest
@@ -43,7 +48,7 @@ class PlayStatsServiceTest {
         assertThrows(InvalidArgumentException.class,
                 () -> service.record(videoId, "user:123", Instant.now()));
 
-        verifyNoInteractions(store, writer);
+        verifyNoInteractions(store, mapper);
     }
 
     @ParameterizedTest
@@ -54,7 +59,7 @@ class PlayStatsServiceTest {
         assertThrows(InvalidArgumentException.class,
                 () -> service.record(1, viewerId, Instant.now()));
 
-        verifyNoInteractions(store, writer);
+        verifyNoInteractions(store, mapper);
     }
 
     @Test
@@ -64,7 +69,7 @@ class PlayStatsServiceTest {
         assertThrows(InvalidArgumentException.class,
                 () -> service.record(1, "user:" + "a".repeat(129), Instant.now()));
 
-        verifyNoInteractions(store, writer);
+        verifyNoInteractions(store, mapper);
     }
 
     @Test
@@ -72,7 +77,7 @@ class PlayStatsServiceTest {
         assertThrows(InvalidArgumentException.class,
                 () -> service.record(1, "user:123", null));
 
-        verifyNoInteractions(store, writer);
+        verifyNoInteractions(store, mapper);
     }
 
     @Test
@@ -82,76 +87,105 @@ class PlayStatsServiceTest {
         assertThrows(InvalidArgumentException.class,
                 () -> service.record(1, "user:123", future));
 
-        verifyNoInteractions(store, writer);
+        verifyNoInteractions(store, mapper);
     }
 
     @Test
     void rejectsEventOutsideRetentionWindowBeforeRedisWrite() {
         Instant tooOld = Instant.now().minus(
-                PlayStatsDates.RETENTION_DAYS + 2L,
+                PlayStatsService.RETENTION_DAYS + 2L,
                 ChronoUnit.DAYS
         );
 
         assertThrows(InvalidArgumentException.class,
                 () -> service.record(1, "user:123", tooOld));
 
-        verifyNoInteractions(store, writer);
+        verifyNoInteractions(store, mapper);
     }
 
     @Test
     void flushCommitsOneBoundedBatch() {
-        var member = new PlayStatsDirtyMember(LocalDate.of(2026, 11, 13), 7);
-        var snapshot = new PlayStatsSnapshot(member.playDate(), 7, 10, 3);
+        var member = new DirtyMember(LocalDate.of(2026, 11, 13), 7);
+        var snapshot = new Snapshot(member.playDate(), 7, 10, 3);
         when(store.dirtyMembers(100)).thenReturn(List.of(member));
         when(store.snapshot(member)).thenReturn(snapshot);
 
         assertEquals(1, service.flushOnce());
 
-        verify(writer).write(List.of(snapshot));
+        var order = inOrder(mapper, manager, store);
+        order.verify(mapper).upsert(List.of(snapshot));
+        order.verify(manager).commit(any());
+        order.verify(store).ack(snapshot);
     }
 
     @Test
     void snapshotFailureKeepsDirtyAndDoesNotCallDatabase() {
-        var member = new PlayStatsDirtyMember(LocalDate.of(2026, 11, 13), 7);
+        var member = new DirtyMember(LocalDate.of(2026, 11, 13), 7);
         when(store.dirtyMembers(100)).thenReturn(List.of(member));
         when(store.snapshot(member))
                 .thenThrow(new IllegalStateException("redis timeout"));
 
         assertEquals(0, service.flushOnce());
 
-        verifyNoInteractions(writer);
+        verifyNoInteractions(mapper);
     }
 
     @Test
     void scheduledFlushIsBoundedToFiniteBatches() {
-        List<PlayStatsDirtyMember> members = IntStream.rangeClosed(1, 100)
-                .mapToObj(id -> new PlayStatsDirtyMember(
+        List<DirtyMember> members = IntStream.rangeClosed(1, 100)
+                .mapToObj(id -> new DirtyMember(
                         LocalDate.of(2026, 11, 13), id))
                 .toList();
         when(store.dirtyMembers(100)).thenReturn(members);
-        when(store.snapshot(any(PlayStatsDirtyMember.class)))
+        when(store.snapshot(any(DirtyMember.class)))
                 .thenAnswer(invocation -> {
-                    PlayStatsDirtyMember member = invocation.getArgument(0);
-                    return new PlayStatsSnapshot(
+                    DirtyMember member = invocation.getArgument(0);
+                    return new Snapshot(
                             member.playDate(), member.videoId(), 1, 1);
                 });
 
         service.flushDirty();
 
-        verify(writer, times(5)).write(anyList());
+        verify(mapper, times(5)).upsert(anyList());
     }
 
     @Test
     void databaseFailureStopsRunWithoutThrowing() {
-        var member = new PlayStatsDirtyMember(LocalDate.of(2026, 11, 13), 7);
+        var member = new DirtyMember(LocalDate.of(2026, 11, 13), 7);
         when(store.dirtyMembers(100)).thenReturn(List.of(member));
         when(store.snapshot(member))
-                .thenReturn(new PlayStatsSnapshot(member.playDate(), 7, 1, 1));
+                .thenReturn(new Snapshot(member.playDate(), 7, 1, 1));
         doThrow(new IllegalStateException("mysql down"))
-                .when(writer).write(anyList());
+                .when(mapper).upsert(anyList());
 
         assertDoesNotThrow(service::flushDirty);
 
-        verify(writer, times(1)).write(anyList());
+        verify(mapper, times(1)).upsert(anyList());
+        verify(store, never()).ack(any());
+    }
+
+    @Test
+    void commitFailureKeepsDirty() {
+        var key = new DirtyMember(LocalDate.of(2026, 11, 13), 7);
+        when(store.dirtyMembers(100)).thenReturn(List.of(key));
+        when(store.snapshot(key)).thenReturn(new Snapshot(key.playDate(), 7, 10, 3));
+        doThrow(new IllegalStateException("commit failed")).when(manager).commit(any());
+        assertThrows(IllegalStateException.class, service::flushOnce);
+        verify(store, never()).ack(any());
+    }
+
+    @Test
+    void acknowledgementFailureAllowsRemainingItemsToFinish() {
+        var date = LocalDate.of(2026, 11, 13);
+        var first = new DirtyMember(date, 7);
+        var second = new DirtyMember(date, 8);
+        var a = new Snapshot(date, 7, 1, 1);
+        var b = new Snapshot(date, 8, 1, 1);
+        when(store.dirtyMembers(100)).thenReturn(List.of(first, second));
+        when(store.snapshot(first)).thenReturn(a);
+        when(store.snapshot(second)).thenReturn(b);
+        doThrow(new IllegalStateException("redis down")).when(store).ack(a);
+        service.flushOnce();
+        verify(store).ack(b);
     }
 }

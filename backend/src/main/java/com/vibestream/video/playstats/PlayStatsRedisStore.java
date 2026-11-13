@@ -1,5 +1,7 @@
 package com.vibestream.video.playstats;
 
+import com.vibestream.video.playstats.PlayStatsMapper.Snapshot;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -7,6 +9,7 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.util.regex.Pattern;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,6 +23,44 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class PlayStatsRedisStore {
+    record DirtyMember(LocalDate playDate, long videoId) {
+        String member() { return PlayStatsRedisStore.member(playDate, videoId); }
+    }
+    private static final Pattern MEMBER = Pattern.compile(
+            "(\\d{4}-\\d{2}-\\d{2}):([1-9]\\d*)"
+    );
+
+    static String member(LocalDate playDate, long videoId) {
+        return playDate + ":" + videoId;
+    }
+
+    /**
+     * 解析 dirty ZSET 的全局成员，非法成员返回 null 由调用方清理。
+     */
+    static DirtyMember parseMember(String member) {
+        if (member == null) {
+            return null;
+        }
+
+        var matcher = MEMBER.matcher(member);
+        if (!matcher.matches()) {
+            return null;
+        }
+
+        try {
+            LocalDate playDate = LocalDate.parse(matcher.group(1));
+            long videoId = Long.parseLong(matcher.group(2));
+
+            if (videoId <= 0) {
+                return null;
+            }
+
+            return new DirtyMember(playDate, videoId);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
 
     private static final String KEY_PREFIX = "vibestream:playstats:v1:";
     static final String DIRTY_KEY = KEY_PREFIX + "dirty";
@@ -97,13 +138,13 @@ public class PlayStatsRedisStore {
                 ),
                 viewerId,
                 Long.toString(dirtyScoreMillis),
-                PlayStatsDates.member(playDate, videoId),
-                Long.toString(PlayStatsDates.retentionDeadlineEpochSecond(playDate))
+                PlayStatsRedisStore.member(playDate, videoId),
+                Long.toString(PlayStatsService.retentionDeadline(playDate).getEpochSecond())
         );
     }
 
     @SuppressWarnings("unchecked")
-    public List<PlayStatsDirtyMember> dirtyMembers(int limit) {
+    public List<DirtyMember> dirtyMembers(int limit) {
         if (limit <= 0) {
             throw new IllegalArgumentException("批量大小必须大于0");
         }
@@ -118,9 +159,9 @@ public class PlayStatsRedisStore {
             return List.of();
         }
 
-        List<PlayStatsDirtyMember> keys = new ArrayList<>(members.size());
+        List<DirtyMember> keys = new ArrayList<>(members.size());
         for (String member : members) {
-            PlayStatsDirtyMember key = PlayStatsDates.parseMember(member);
+            DirtyMember key = PlayStatsRedisStore.parseMember(member);
 
             if (key == null) {
                 // 非法成员无法提交；移除后避免长期占据队首。
@@ -136,7 +177,7 @@ public class PlayStatsRedisStore {
     }
 
     @SuppressWarnings("unchecked")
-    public PlayStatsSnapshot snapshot(PlayStatsDirtyMember key) {
+    public Snapshot snapshot(DirtyMember key) {
         List<String> values = (List<String>) redis.execute(
                 SNAPSHOT,
                 List.of(
@@ -151,7 +192,7 @@ public class PlayStatsRedisStore {
             );
         }
 
-        return new PlayStatsSnapshot(
+        return new Snapshot(
                 key.playDate(),
                 key.videoId(),
                 parseCount(values.get(0), key),
@@ -159,11 +200,11 @@ public class PlayStatsRedisStore {
         );
     }
 
-    public boolean ack(PlayStatsSnapshot snapshot) {
+    public boolean ack(Snapshot snapshot) {
         return ack(snapshot, System.currentTimeMillis());
     }
 
-    boolean ack(PlayStatsSnapshot snapshot, long nowMillis) {
+    boolean ack(Snapshot snapshot, long nowMillis) {
         Long result = redis.execute(
                 ACK,
                 List.of(
@@ -175,9 +216,7 @@ public class PlayStatsRedisStore {
                 snapshot.member(),
                 Long.toString(nowMillis),
                 Long.toString(
-                        PlayStatsDates.retentionDeadlineEpochSecond(
-                                snapshot.playDate()
-                        )
+                        PlayStatsService.retentionDeadline(snapshot.playDate()).getEpochSecond()
                 )
         );
 
@@ -192,7 +231,7 @@ public class PlayStatsRedisStore {
         return KEY_PREFIX + "uv:" + playDate + ":" + videoId;
     }
 
-    private static long parseCount(String value, PlayStatsDirtyMember key) {
+    private static long parseCount(String value, DirtyMember key) {
         if (value == null || value.isBlank()) {
             return 0L;
         }
