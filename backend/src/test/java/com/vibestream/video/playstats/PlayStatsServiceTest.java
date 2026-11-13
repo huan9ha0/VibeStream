@@ -24,7 +24,17 @@ class PlayStatsServiceTest {
     private final PlayStatsRedisStore store = mock(PlayStatsRedisStore.class);
     private final PlayStatsMapper mapper = mock(PlayStatsMapper.class);
     private final org.springframework.transaction.PlatformTransactionManager manager = mock(org.springframework.transaction.PlatformTransactionManager.class);
-    private final PlayStatsService service = new PlayStatsService(store, mapper, manager);
+    private final PlayRanking ranking = mock(PlayRanking.class);
+    private final PlayStatsService service = new PlayStatsService(store, mapper, manager, ranking);
+
+    @Test
+    void rankingFailureDoesNotFailRecordedPlay() {
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("rank unavailable"))
+                .when(ranking).count(any(), anyLong());
+        assertDoesNotThrow(() -> service.record(7, "user:1", Instant.now()));
+        verify(store).record(any(), eq(7L), eq("user:1"), anyLong());
+        verify(ranking).count(any(), eq(7L));
+    }
 
     @Test
     void recordWritesOnlyRedisWithBeijingDate() {

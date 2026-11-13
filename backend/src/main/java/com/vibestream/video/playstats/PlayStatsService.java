@@ -52,11 +52,14 @@ public class PlayStatsService {
     );
 
     private final PlayStatsRedisStore store;
+    private final PlayRanking ranking;
     private final PlayStatsMapper mapper;
     private final TransactionTemplate transactions;
 
-    public PlayStatsService(PlayStatsRedisStore store, PlayStatsMapper mapper, PlatformTransactionManager manager) {
+    public PlayStatsService(PlayStatsRedisStore store, PlayStatsMapper mapper, PlatformTransactionManager manager,
+                            PlayRanking ranking) {
         this.store = store;
+        this.ranking = ranking;
         this.mapper = mapper;
         this.transactions = new TransactionTemplate(manager);
         transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -99,6 +102,13 @@ public class PlayStatsService {
         }
 
         store.record(playDate, videoId, viewerId, now.toEpochMilli());
+        if (playDate.equals(today)) {
+            try {
+                ranking.count(playDate, videoId);
+            } catch (org.springframework.dao.DataAccessException failure) {
+                log.debug("播放已统计，本次榜单更新失败 videoId={}", videoId, failure);
+            }
+        }
     }
 
     /**
