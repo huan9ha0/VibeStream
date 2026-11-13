@@ -1,0 +1,45 @@
+package com.vibestream.video.playstats;
+
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+
+@Mapper
+public interface PlayStatsMapper {
+
+    /**
+     * Redis 中的累计值只增不减，使用 GREATEST 保证重复提交或乱序提交不会回退。
+     */
+    @Insert("""
+            <script>
+            INSERT INTO video_play_daily (
+                play_date,
+                video_id,
+                play_count,
+                viewer_count
+            )
+            VALUES
+            <foreach collection="snapshots" item="item" separator=",">
+                (
+                    #{item.playDate},
+                    #{item.videoId},
+                    #{item.pv},
+                    #{item.uv}
+                )
+            </foreach>
+            AS incoming
+            ON DUPLICATE KEY UPDATE
+                play_count = GREATEST(
+                    video_play_daily.play_count,
+                    incoming.play_count
+                ),
+                viewer_count = GREATEST(
+                    video_play_daily.viewer_count,
+                    incoming.viewer_count
+                )
+            </script>
+            """)
+    int upsert(@Param("snapshots") List<PlayStatsSnapshot> snapshots);
+}

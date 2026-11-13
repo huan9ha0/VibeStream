@@ -155,3 +155,15 @@ CREATE TABLE video_economy_task (
 -- 引用对象是否存在、评论根/目标是否属于同一视频、文件所有权和用途、业务权限与发布状态，由应用校验。
 -- 关联写入与目标删除通过应用事务及统一的锁定/状态检查协调，不能只在事务外查询一次。
 -- 不通过触发器维护计数；应用事务负责关系变更与计数原子更新。
+
+CREATE TABLE `video_play_daily` (
+    `play_date` DATE NOT NULL COMMENT '北京时间自然日',
+    `video_id` BIGINT NOT NULL COMMENT '作品ID',
+    `play_count` BIGINT NOT NULL DEFAULT 0 COMMENT '累计播放次数PV，Redis绝对值合并',
+    `viewer_count` BIGINT NOT NULL DEFAULT 0 COMMENT '累计去重观众UV，HyperLogLog估算',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`play_date`, `video_id`),
+    KEY `idx_video_play_daily_video` (`video_id`, `play_date`),
+    CONSTRAINT `ck_video_play_daily_counts` CHECK (`play_count` >= 0 AND `viewer_count` >= 0)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='视频每日播放统计，按北京时间自然日';
