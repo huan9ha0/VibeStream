@@ -3,11 +3,15 @@ package com.vibestream.video.playstats;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 
 @Mapper
 public interface PlayStatsMapper {
+    @Select("SELECT EXISTS(SELECT 1 FROM video WHERE id=#{videoId} AND status=0)")
+    boolean published(long videoId);
+
     record Snapshot(java.time.LocalDate playDate, long videoId, long pv, long uv) {
         String member() { return PlayStatsRedisStore.member(playDate, videoId); }
     }

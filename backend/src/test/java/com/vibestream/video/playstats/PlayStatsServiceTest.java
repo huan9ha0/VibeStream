@@ -28,6 +28,33 @@ class PlayStatsServiceTest {
     private final PlayStatsService service = new PlayStatsService(store, mapper, manager, ranking);
 
     @Test
+    void reportsCachePublishedStatusAndKeepEveryPlay() {
+        when(mapper.published(7L)).thenReturn(true);
+        service.report(7, "user:1");
+        service.report(7, "user:1");
+        verify(mapper, times(1)).published(7L);
+        verify(store, times(2)).record(any(), eq(7L), eq("user:1"), anyLong());
+    }
+
+    @Test
+    void invisibleVideosAreNegativelyCachedWithoutChangingStatistics() {
+        assertThrows(com.vibestream.video.exception.VideoNotFoundException.class,
+                () -> service.report(9, "user:1"));
+        assertThrows(com.vibestream.video.exception.VideoNotFoundException.class,
+                () -> service.report(9, "user:1"));
+        verify(mapper, times(1)).published(9L);
+        verifyNoInteractions(store, ranking);
+    }
+
+    @Test
+    void databaseLookupFailureIsNotCachedAsInvisible() {
+        when(mapper.published(7L)).thenThrow(new IllegalStateException("mysql down")).thenReturn(true);
+        assertThrows(IllegalStateException.class, () -> service.report(7, "user:1"));
+        service.report(7, "user:1");
+        verify(store, times(1)).record(any(), eq(7L), eq("user:1"), anyLong());
+    }
+
+    @Test
     void rankingFailureDoesNotFailRecordedPlay() {
         doThrow(new org.springframework.dao.DataAccessResourceFailureException("rank unavailable"))
                 .when(ranking).count(any(), anyLong());

@@ -75,7 +75,10 @@ class PlayRankingTest {
         // doReturn 避免重新设置 stub 时调用上一段故障行为。
         doReturn(List.of(today.toString())).when(redis)
                 .execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString());
-        assertEquals(today, cache().refresh(new PlayRanking.Key("week", null)).join().date());
+        // 失败 future 完成后，Caffeine 还会异步移除进行中标记。
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(2))
+                .ignoreException(CompletionException.class)
+                .untilAsserted(() -> assertEquals(today, cache().refresh(new PlayRanking.Key("week", null)).join().date()));
         org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(2))
                 .untilAsserted(() -> assertEquals(today, ranking.board("week").date()));
     }

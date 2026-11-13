@@ -5,6 +5,9 @@ import com.vibestream.video.playstats.PlayStatsMapper.Snapshot;
 import com.vibestream.video.playstats.PlayStatsRedisStore.DirtyMember;
 
 import com.vibestream.common.exception.InvalidArgumentException;
+import com.vibestream.video.exception.VideoNotFoundException;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -55,6 +58,8 @@ public class PlayStatsService {
     private final PlayRanking ranking;
     private final PlayStatsMapper mapper;
     private final TransactionTemplate transactions;
+    private final Cache<Long, Boolean> published = Caffeine.newBuilder()
+            .maximumSize(10000).expireAfterWrite(Duration.ofSeconds(30)).build();
 
     public PlayStatsService(PlayStatsRedisStore store, PlayStatsMapper mapper, PlatformTransactionManager manager,
                             PlayRanking ranking) {
@@ -63,6 +68,13 @@ public class PlayStatsService {
         this.mapper = mapper;
         this.transactions = new TransactionTemplate(manager);
         transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    public void report(long videoId, String viewerId) {
+        if (videoId <= 0) throw new InvalidArgumentException("视频ID必须大于0");
+        Instant acceptedAt = Instant.now();
+        if (!published.get(videoId, mapper::published)) throw new VideoNotFoundException();
+        record(videoId, viewerId, acceptedAt);
     }
 
     /**

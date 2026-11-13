@@ -19,6 +19,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SecurityInterceptor implements HandlerInterceptor {
 
+    public static final String PLAY_USER_ID = SecurityInterceptor.class.getName() + ".PLAY_USER_ID";
+
     private static final String CONTEXT_COOKIE = "vibestream_csrf_context";
     private static final String CSRF_HEADER = "X-CSRF-Token";
 
@@ -41,6 +43,18 @@ public class SecurityInterceptor implements HandlerInterceptor {
         if (isAnonymousWrite(method, path)) {
             requestOriginVerifier.verify(request);
             anonymousCsrfService.verify(readCookie(request, CONTEXT_COOKIE), request.getHeader(CSRF_HEADER));
+            return true;
+        }
+
+        if ("POST".equals(method) && "/api/v1/videos/{videoId}/plays".equals(path)) {
+            requestOriginVerifier.verify(request);
+            Object userId = StpUtil.getLoginIdDefaultNull();
+            if (userId == null) {
+                anonymousCsrfService.verify(readCookie(request, CONTEXT_COOKIE), request.getHeader(CSRF_HEADER));
+            } else {
+                sessionCsrfService.verify(request.getHeader(CSRF_HEADER));
+                request.setAttribute(PLAY_USER_ID, userId.toString());
+            }
             return true;
         }
 
