@@ -4,6 +4,7 @@ import {setupFollows} from './follow.js';
 import {setupVideoLikes} from './video-likes.js';
 import {setupProfiles} from './profile.js';
 import {setupSubmission} from './submission.js';
+import {setupPlayReporting} from './play-reporting.js';
 const $ = id => document.getElementById(id);
 const api = '/api/v1';
 async function request(path, options = {}, expectedStatus) {
@@ -23,6 +24,22 @@ let index = -1, feedNext = null, loadingFeed = false, sort = 'hot', view, user, 
 let screen = '', routeVersion = 0, workVideo = null, mineAfterLogin = false, feedResume = null;
 const active = () => screen === 'work' ? workVideo : screen === 'feed' ? videos[index] : null;
 const player = $('video');
+let playCsrfRequest;
+const playReporting = setupPlayReporting({
+  player, request, authVersion:() => authRevision,
+  invalidateToken:() => { csrf = null; },
+  token:async () => {
+    if (csrf) return csrf;
+    if (!playCsrfRequest) {
+      const version = authRevision;
+      playCsrfRequest = request('/auth/csrf').then(data => {
+        if (version === authRevision) csrf = data.csrfToken;
+        return data.csrfToken;
+      }).finally(() => { playCsrfRequest = null; });
+    }
+    return playCsrfRequest;
+  }
+});
 const pathFor = id => '/videos/' + encodeURIComponent(id) + '/comments';
 let retryAction;
 function message(text, retry = null) {
@@ -60,6 +77,7 @@ async function move(direction) {
     } catch (err) { if (screen === 'feed') message(err.message, () => move(direction)); return; }
     finally { loadingFeed = false; nav(); }
   }
+  playReporting.stop();
   player.pause();
   player.removeAttribute('src'); player.load();
   index = target;
@@ -80,6 +98,7 @@ function forgetVideo(id) {
   if (!wasPlaying && videos.length) return;
   if (!$('panel').hidden) openPanel(false);
   ++playRevision;
+  playReporting.stop();
   player.pause(); player.removeAttribute('src'); player.load();
   $('author').hidden = true; $('caption').textContent = '';
   nav(); counts(); syncVideoLikes();
@@ -88,6 +107,7 @@ function forgetVideo(id) {
   } else if (screen === 'work') message('作品已删除');
 }
 function showVideo(v, resume = null) {
+  playReporting.start(v.id);
   $('author').hidden = false; $('author').href = '#user/' + v.author.id;
   const badge = document.createElement('span'); badge.className = 'avatar';
   badge.textContent = Array.from(v.author.nickname)[0] || '·';
@@ -772,6 +792,7 @@ async function route(event) {
   if (screen === 'feed' && active()) feedResume = {id:active().id,time:player.currentTime,playing:!player.paused};
   const version = ++routeVersion;
   ++playRevision;
+  playReporting.stop();
   follows.show('video',null); follows.show('profile',null);
   relationLists.reset();
   profiles.leave();
