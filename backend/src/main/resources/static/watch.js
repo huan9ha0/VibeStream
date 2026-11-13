@@ -5,6 +5,7 @@ import {setupVideoLikes} from './video-likes.js';
 import {setupProfiles} from './profile.js';
 import {setupSubmission} from './submission.js';
 import {setupPlayReporting} from './play-reporting.js';
+import {setupRankings} from './ranking.js';
 const $ = id => document.getElementById(id);
 const api = '/api/v1';
 async function request(path, options = {}, expectedStatus) {
@@ -19,6 +20,7 @@ const postOptions = (value, token) => ({
   method: 'POST', headers: {'Content-Type':'application/json', 'X-CSRF-Token':token}, body: JSON.stringify(value)
 });
 const deletedVideos = new Set();
+const rankings = setupRankings(request, id => deletedVideos.has(id));
 const videos = [], drafts = new Map(), sending = new Set(), notices = new Map();
 let index = -1, feedNext = null, loadingFeed = false, sort = 'hot', view, user, csrf, authRevision = 0;
 let screen = '', routeVersion = 0, workVideo = null, mineAfterLogin = false, feedResume = null;
@@ -624,7 +626,7 @@ function setUser(value) {
   $('logout').hidden = !value;
   $('account-status').textContent = '';
   if (changedAccount) profiles.authChanged(); else profiles.render();
-  $('nav-me').setAttribute('aria-pressed',String(!!value && (location.hash === '#user/' + value.id || location.hash.startsWith('#user/' + value.id + '/work/'))));
+  $('nav-me').setAttribute('aria-pressed',String(!!value && !history.state?.fromRanking && (location.hash === '#user/' + value.id || location.hash.startsWith('#user/' + value.id + '/work/'))));
   if (mineAfterLogin && value) {
     mineAfterLogin = false; if ($('login').open) $('login').close(); location.hash = 'user/' + value.id;
   }
@@ -786,8 +788,9 @@ request('/me').then(me => { if (authRevision === initialAuth) setUser(me); }).ca
 });
 async function route(event) {
   const hash = location.hash, match = /^#user\/([1-9]\d*)(?:\/work\/([1-9]\d*))?$/.exec(hash);
+  const rankingMatch = /^#ranking(?:\/(day|week))?$/.exec(hash);
   if (submission.busy() && screen === 'post' && hash !== '#post') { location.hash = 'post'; return; }
-  const nextScreen = match ? (match[2] ? 'work' : 'profile') : hash === '#post' ? 'post' : 'feed';
+  const nextScreen = match ? (match[2] ? 'work' : 'profile') : rankingMatch ? 'ranking' : hash === '#post' ? 'post' : 'feed';
   if (screen === nextScreen && (screen === 'feed' || screen === 'post')) return;
   if (screen === 'feed' && active()) feedResume = {id:active().id,time:player.currentTime,playing:!player.paused};
   const version = ++routeVersion;
@@ -796,17 +799,21 @@ async function route(event) {
   follows.show('video',null); follows.show('profile',null);
   relationLists.reset();
   profiles.leave();
+  rankings.leave();
   if (!$('panel').hidden) openPanel(false);
   player.pause(); screen = nextScreen; workVideo = null; videoLikes.render();
   $('feed-screen').hidden = screen !== 'feed' && screen !== 'work';
   $('profile-screen').hidden = screen !== 'profile';
+  $('ranking-screen').hidden = screen !== 'ranking';
   submission.show(screen === 'post');
   $('nav-feed').setAttribute('aria-pressed',String(screen === 'feed'));
+  $('nav-ranking').setAttribute('aria-pressed',String(screen === 'ranking' || !!history.state?.fromRanking && screen === 'work'));
   $('nav-me').setAttribute('aria-pressed',String(match?.[1] === user?.id && !!user));
   $('nav-post').setAttribute('aria-pressed',String(screen === 'post'));
   $('back-profile').hidden = screen !== 'work';
   $('player-heading').textContent = screen === 'work' ? '正在播放作品' : '为你推荐';
   if (screen === 'profile') { profiles.open(match[1]); return; }
+  if (screen === 'ranking') { rankings.open(rankingMatch[1] || 'day'); return; }
   if (screen === 'post') return;
   if (screen === 'feed') {
     if (active()) showVideo(active(),feedResume?.id === active().id ? feedResume : null); else move(1);
@@ -816,7 +823,11 @@ async function route(event) {
   const previousHash = event?.oldURL && new URL(event.oldURL).hash;
   const source = previousHash && /^#user\/([1-9]\d*)$/.exec(previousHash);
   if (source) history.replaceState({fromProfile:source[1]},'');
-  $('back-profile').href = '#user/' + (history.state?.fromProfile || uid);
+  if (previousHash && /^#ranking(?:\/(day|week))?$/.test(previousHash)) history.replaceState({fromRanking:previousHash},'');
+  $('back-profile').href = history.state?.fromRanking || '#user/' + (history.state?.fromProfile || uid);
+  $('back-profile').textContent = history.state?.fromRanking ? '返回热榜' : '返回主页';
+  $('nav-ranking').setAttribute('aria-pressed',String(!!history.state?.fromRanking));
+  if (history.state?.fromRanking) $('nav-me').setAttribute('aria-pressed','false');
   player.removeAttribute('src'); player.load();
   $('author').hidden = true; $('caption').textContent = ''; nav(); counts(); message('正在加载作品…');
   try {
@@ -832,11 +843,13 @@ async function route(event) {
   } catch (err) { if (version === routeVersion) message(err.message,() => route()); }
 }
 $('back-profile').onclick = event => {
-  if (history.state?.fromProfile && $('back-profile').hash === '#user/' + history.state.fromProfile) {
+  if ((history.state?.fromProfile && $('back-profile').hash === '#user/' + history.state.fromProfile)
+      || (history.state?.fromRanking && $('back-profile').hash === history.state.fromRanking)) {
     event.preventDefault(); history.back();
   }
 };
 $('nav-feed').onclick = () => { location.hash = 'feed'; };
+$('nav-ranking').onclick = () => { location.hash = 'ranking/day'; };
 $('nav-post').onclick = () => { location.hash = 'post'; };
 window.addEventListener('hashchange',route);
 route();

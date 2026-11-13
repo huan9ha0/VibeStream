@@ -8,7 +8,7 @@
 <body>
 <header><strong class="brand"><b>V</b> VibeStream</strong><span class="tag">生活的每一面，都值得看见。</span><button id="notifications-button" hidden>通知<span id="notification-dot" hidden aria-label="有未读通知"></span></button><button id="account">登录</button><button id="logout" hidden>退出登录</button><small id="account-status" role="status"></small></header>
 <main>
-  <aside class="rail"><button id="nav-feed" aria-pressed="true">◉　推荐</button><button id="nav-me" aria-pressed="false">◎　我的</button><button id="nav-post" aria-pressed="false">＋　投稿</button></aside>
+  <aside class="rail"><button id="nav-feed" aria-pressed="true">◉　推荐</button><button id="nav-ranking" aria-pressed="false">↗　热榜</button><button id="nav-me" aria-pressed="false">◎　我的</button><button id="nav-post" aria-pressed="false">＋　投稿</button></aside>
   <section class="feed" id="feed-screen">
     <p id="submitted-note" hidden role="status">投稿已提交，处理结果会通过通知告诉你。</p>
     <div class="title"><h1 id="player-heading">为你推荐</h1><a href="#feed" id="back-profile" hidden>返回主页</a><span id="position"></span></div>
@@ -38,6 +38,14 @@
         <form id="composer"><label id="reply-label" for="content">说点什么</label><button id="cancel-reply" type="button" hidden>取消回复</button><textarea id="content" rows="2" placeholder="写下你的评论…"></textarea><div class="bar"><small id="send-status" role="status" aria-live="polite"></small><button class="primary" id="send">发送</button></div></form>
       </aside>
     </div>
+  </section>
+  <section class="feed" id="ranking-screen" hidden aria-labelledby="ranking-heading">
+    <div class="title"><h1 id="ranking-heading">热榜</h1><button type="button" id="ranking-refresh">刷新</button></div>
+    <nav aria-label="热榜周期"><button type="button" id="ranking-day" aria-pressed="true">日榜</button><button type="button" id="ranking-week" aria-pressed="false">周榜</button></nav>
+    <p id="ranking-range" class="ranking-range"></p>
+    <small>榜单约每分钟生成，点击刷新查看最新结果。</small>
+    <p id="ranking-status" role="status" aria-live="polite"></p>
+    <ol id="ranking-items" class="ranking-items"></ol>
   </section>
   <section class="feed" id="profile-screen" hidden>
     <div class="title"><h1 id="profile-heading">个人主页</h1><a href="#feed">返回推荐</a></div>
