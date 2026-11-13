@@ -62,6 +62,7 @@ public class SecurityInterceptor implements HandlerInterceptor {
                 && ("/api/v1/videos/feed".equals(path) || "/api/v1/auth/csrf".equals(path)
                     || "/api/v1/users/{userId}".equals(path) || "/api/v1/users/{userId}/videos".equals(path)
                     || "/api/v1/videos/{videoId}/playback".equals(path)
+                    || "/api/v1/videos/ranking".equals(path)
                     || "/api/v1/comments/{root}/replies".equals(path)
                     || "/api/v1/videos/{videoId}/comments".equals(path));
     }

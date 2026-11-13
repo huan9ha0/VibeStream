@@ -8,6 +8,20 @@ import java.util.List;
 
 @Mapper
 public interface CreatorWorksMapper {
+    record RankedCard(long id, String caption, long authorId, String nickname, String bucket, String objectKey) {}
+
+    @Select("""
+        <script>
+        SELECT v.id, v.caption, v.author_id AS authorId, u.nickname, c.bucket, c.object_key AS objectKey
+        FROM video v JOIN app_user u ON u.id=v.author_id AND u.status=0
+        JOIN media_file f ON f.id=v.video_file_id AND f.owner_id=v.author_id AND f.purpose=1 AND f.status=2
+        LEFT JOIN media_file c ON c.id=v.cover_file_id AND c.owner_id=v.author_id AND c.purpose=2 AND c.status=2
+        WHERE v.status=0 AND v.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </script>
+        """)
+    List<RankedCard> rankedCards(@Param("ids") List<Long> ids);
+
     record Card(long id,String caption,LocalDateTime publishedAt,String bucket,String objectKey) {}
     record LibraryRow(long id,long authorId,String caption,LocalDateTime publishedAt,
                       String bucket,String objectKey,LocalDateTime relatedAt) {}
