@@ -10,6 +10,13 @@ import org.apache.ibatis.annotations.Select;
 public interface AppUserMapper extends BaseMapper<AppUser> {
 
     @Select("""
+            SELECT id, username, nickname, bio, avatar_file_id AS avatarFileId, status
+            FROM app_user
+            WHERE id = #{id}
+            """)
+    AppUser findProfileById(@Param("id") Long id);
+
+    @Select("""
             SELECT id, username, password_hash AS passwordHash,
                    nickname, status
             FROM app_user

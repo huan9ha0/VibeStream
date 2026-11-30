@@ -28,6 +28,13 @@ public class UserExceptionHandler {
         return response(HttpStatus.CONFLICT, "USERNAME_TAKEN", "账号已被使用", request);
     }
 
+    @ExceptionHandler(UserNotFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUserNotFound(
+            UserNotFoundException exception,
+            HttpServletRequest request) {
+        return response(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", exception.getMessage(), request);
+    }
+
     @ExceptionHandler(AccountDisabledException.class)
     public ResponseEntity<ApiResponse<Void>> handleAccountDisabled(
             AccountDisabledException exception,

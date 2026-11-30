@@ -107,6 +107,33 @@ public class AuthController {
                 .body(new ApiResponse<>("OK", "登录成功", result, requestId));
     }
 
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        String requestId = ensureRequestId(request);
+        String token = StpUtil.getTokenValue();
+
+        // 只撤销当前 Token，不影响同一账号的其他设备。
+        if (token != null && !token.isBlank()) {
+            StpUtil.logoutByTokenValue(token);
+        }
+
+        // 服务端撤销完成后，再通知浏览器清除登录 Cookie。
+        ResponseCookie cookie = ResponseCookie.from("vibestream_session", "")
+                .httpOnly(true)
+                .secure(cookieSecure)
+                .sameSite("Lax")
+                .path("/api")
+                .maxAge(0)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>("OK", "退出成功", null, requestId));
+    }
+
     private String ensureRequestId(HttpServletRequest request) {
         String requestId = (String) request.getAttribute("requestId");
         if (requestId == null) {
