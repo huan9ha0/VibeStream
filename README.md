@@ -42,19 +42,15 @@ app ──▶ MySQL（业务数据 / 计数落库）
 
 **1. 点赞计数：最终一致而不是强一致**
 写路径只做「Redis 状态 + 全局递增版本号 + 投递 Kafka」，立刻返回 `202`；读路径直接读缓存。版本号绑定操作 ID，解决重复投递与乱序；落库用「增量桶 + 定时对账」，把行锁竞争摊到时间片里。
-→ [点赞链路压测与优化复盘](docs/点赞链路压测与优化复盘.md) · [链路时序](docs/wiki/like-pipeline.md)
 
 **2. 热评接口：防击穿比提性能更重要**
 原实现每请求都 `Redis GET + 反序列化`，缓存重建时把 Tomcat 线程池占满。改成 Caffeine 堆内缓存（存不可变对象引用，零序列化）+ Redis + 单飞重建锁 `tryLock(0)`，抢不到直接 503 而不是阻塞 300 ms。
-→ [热评接口压测复盘](docs/热评接口压测复盘.md)
 
 **3. 上传：服务端不做数据中转**
 浏览器拿预签名 URL 直传对象存储，服务端只负责签名、规格校验（H.264/AAC/≤8 Mbps/≤60 s）和任务编排。任务用 DB 租约（60 s 租约 / 20 s 续约）保证 worker 崩溃后 2 秒内被重新领取。
-→ [上传链路压测与复盘](docs/上传链路压测与复盘.md)
 
 **4. 播放统计：三次往返压成一次**
 播放上报在一个 Lua 脚本里合并 PV 自增、HyperLogLog UV 估算与 ZSET 榜单累加，再异步回写 MySQL，把 Redis 往返从 3 次降到 1 次。
-→ [播放统计与排行榜复盘](docs/播放统计与排行榜压测复盘.md)
 
 **5. 通知：SSE 的背压与重连**
 事件在事务提交后推送（`@TransactionalEventListener`），每条连接一个虚拟线程 + 32 长度有界队列，队列满即断开重连；重连按 seq 从上次位置恢复红点，15 秒心跳注释帧防中间代理断连。
@@ -94,20 +90,11 @@ mvn -f backend/pom.xml spring-boot:run
 backend/           Spring Boot 应用（Java 21）
   src/main/java/     按业务域分包：user / video / comment / media / notification / social
   src/main/resources/static/   前端（原生 JS，无构建步骤）
-database/          schema、增量迁移脚本、migrate.sh
+database/          建表与增量迁移脚本（migrate.sh）
 infra/             本地基础设施 compose、压测环境、云端 nginx 配置
 loadtest/          k6 脚本与压测工具
-docs/              四份压测复盘＋部署文档
-design/            产品、架构与接口设计
 scripts/           发版、数据修复等运维脚本
 ```
-
-## 文档
-
-- **压测复盘**：[点赞](docs/点赞链路压测与优化复盘.md) · [热评](docs/热评接口压测复盘.md) · [上传](docs/上传链路压测与复盘.md) · [播放统计](docs/播放统计与排行榜压测复盘.md)
-- **部署**：[云端部署](docs/云端部署.md) · [站点下线与恢复](docs/站点下线与恢复.md)
-- **设计**：[架构](design/architecture.md) · [数据库](design/database.md) · [接口](design/api.md) · [业务流](design/business-flows.md)
-- **压测环境**：[loadtest/README.md](loadtest/README.md)
 
 ## 说明
 
