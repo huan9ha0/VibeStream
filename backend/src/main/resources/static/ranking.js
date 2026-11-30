@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 
 export function setupRankings(request, deleted = () => false) {
   const pages = new Map();
+  const scroller = $('ranking-screen');
   let selected;
 
   function row(item) {
@@ -33,18 +34,11 @@ export function setupRankings(request, deleted = () => false) {
     const state = pages.get(selected);
     const items = (state.data?.items || []).filter(item => !deleted(item.id));
     $('ranking-items').replaceChildren(...items.map(row));
+    $('ranking-refresh').hidden = !state.error;
     $('ranking-refresh').disabled = state.busy;
     $('ranking-day').setAttribute('aria-pressed', String(selected === 'day'));
     $('ranking-week').setAttribute('aria-pressed', String(selected === 'week'));
     $('ranking-status').textContent = state.error || (state.busy ? '正在加载…' : items.length ? '' : '暂无上榜视频');
-    let range = '';
-    if (state.data) {
-      const end = state.data.date;
-      const start = new Date(end + 'T00:00:00Z');
-      start.setUTCDate(start.getUTCDate() - 6);
-      range = (selected === 'week' ? start.toISOString().slice(0,10) + ' — ' : '') + end + ' · 北京时间';
-    }
-    $('ranking-range').textContent = range;
   }
 
   async function load(period) {
@@ -56,7 +50,7 @@ export function setupRankings(request, deleted = () => false) {
       state.data = await request('/videos/ranking?period=' + period);
       state.loadedAt = Date.now();
     } catch (error) {
-      state.error = (error.message || '榜单加载失败') + '，请点击刷新重试';
+      state.error = error.message || '榜单加载失败';
     } finally {
       state.busy = false;
       if (selected === period) render();
@@ -72,11 +66,11 @@ export function setupRankings(request, deleted = () => false) {
       if (!pages.has(period)) pages.set(period, {busy:false,scroll:0});
       const state = pages.get(period);
       render();
-      window.scrollTo(0, state.scroll);
+      scroller.scrollTop = state.scroll;
       if (!state.data || Date.now() - state.loadedAt >= 60000) void load(period);
     },
     leave() {
-      if (selected) pages.get(selected).scroll = window.scrollY;
+      if (selected) pages.get(selected).scroll = scroller.scrollTop;
       selected = null;
     }
   };

@@ -1,8 +1,13 @@
 const $ = id => document.getElementById(id);
+const PREVIEW_COUNT = 5;
+const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+  month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'
+});
 
 export function setupNotifications(request, token, authError) {
-  const dialog = $('notifications-dialog'), button = $('notifications-button');
+  const panel = $('notifications-panel'), button = $('notifications-button');
   const dot = $('notification-dot'), toast = $('notification-toast'), items = $('notification-items');
+  const retry = $('notifications-refresh'), more = $('notifications-more'), status = $('notification-status');
   let owner, stream, cursor, generation = 0, loading = false, toastTimer;
   const seen = new Set();
 
@@ -40,15 +45,37 @@ export function setupNotifications(request, token, authError) {
     dot.hidden = toast.hidden = true;
     button.hidden = !id;
     items.replaceChildren();
-    if (dialog.open) dialog.close();
+    panel.hidePopover();
     connect();
   }
+  function row(item) {
+    const li = document.createElement('li');
+    if (item.videoId) {
+      const link = document.createElement('a');
+      link.href = '#user/' + encodeURIComponent(owner) + '/work/' + encodeURIComponent(item.videoId);
+      link.textContent = item.message;
+      link.onclick = () => panel.hidePopover();
+      li.append(link);
+    } else li.textContent = item.message;
+    const time = document.createElement('time');
+    time.dateTime = item.createdAt;
+    time.textContent = dateFormat.format(new Date(item.createdAt));
+    li.append(time);
+    return li;
+  }
+
   async function load(first) {
     if (!owner || loading || (!first && !cursor)) return;
     const version = generation;
     loading = true;
-    $('notifications-refresh').disabled = $('notifications-more').disabled = true;
-    $('notification-status').textContent = '加载中…';
+    retry.hidden = true;
+    more.disabled = true;
+    status.textContent = '加载中…';
+    if (first) {
+      items.replaceChildren();
+      cursor = null;
+      more.hidden = true;
+    }
     try {
       let data;
       if (first) {
@@ -59,41 +86,39 @@ export function setupNotifications(request, token, authError) {
         data = await request('/notifications?cursor=' + encodeURIComponent(cursor));
       }
       if (version !== generation) return;
-      if (first) items.replaceChildren();
-      for (const item of data.items) {
-        const li = document.createElement('li'), time = document.createElement('time');
-        if (item.videoId) {
-          const link = document.createElement('a');
-          link.href = '#user/' + encodeURIComponent(owner) + '/work/' + encodeURIComponent(item.videoId);
-          link.textContent = item.message;
-          link.onclick = () => dialog.close();
-          li.append(link);
-        } else li.textContent = item.message;
-        time.dateTime = item.createdAt;
-        time.textContent = new Date(item.createdAt).toLocaleString();
-        li.append(time);
-        items.append(li);
-      }
-      cursor = data.nextCursor;
-      $('notifications-more').hidden = !data.hasMore;
-      $('notification-status').textContent = items.children.length ? '' : '暂无通知';
+      const rows = data.items.map(row);
+      if (first) rows.slice(PREVIEW_COUNT).forEach(li => { li.hidden = true; });
+      items.append(...rows);
+      cursor = data.hasMore ? data.nextCursor : null;
+      more.hidden = !cursor && !items.querySelector('[hidden]');
+      status.textContent = items.children.length ? '' : '暂无通知';
     } catch (err) {
       if (version === generation) {
-        $('notification-status').textContent = err.message;
+        status.textContent = err.message;
+        retry.hidden = false;
+        retry.onclick = () => load(first);
         authError(err);
       }
     } finally {
       if (version === generation) {
         loading = false;
-        $('notifications-refresh').disabled = $('notifications-more').disabled = false;
+        more.disabled = false;
       }
     }
   }
-  button.onclick = () => { dialog.showModal(); load(true); };
-  $('notifications-close').onclick = () => dialog.close();
-  $('notifications-refresh').onclick = () => load(true);
-  $('notifications-more').onclick = () => load(false);
-  dialog.onclose = () => { generation++; loading = false; };
+
+  panel.addEventListener('toggle', event => {
+    generation++;
+    loading = false;
+    if (event.newState === 'open') void load(true);
+  });
+  more.onclick = () => {
+    const next = Array.from(items.querySelectorAll('[hidden]')).slice(0, PREVIEW_COUNT);
+    if (next.length) {
+      next.forEach(li => { li.hidden = false; });
+      more.hidden = !cursor && !items.querySelector('[hidden]');
+    } else void load(false);
+  };
   window.addEventListener('pagehide', disconnect);
   window.addEventListener('pageshow', connect);
   return {setUser};

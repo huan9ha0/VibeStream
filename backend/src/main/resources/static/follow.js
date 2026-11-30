@@ -9,11 +9,13 @@ export function setupFollows({ownId,login,request,token,authError,changed}) {
   }
   const path = id => '/me/following/' + encodeURIComponent(id);
   function render() {
-    for (const {id,button,status} of Object.values(controls)) {
+    for (const [place, {id,button,status}] of Object.entries(controls)) {
       const state = states.get(id);
-      button.hidden = !id || id === ownId();
+      button.hidden = !id || id === ownId() || (place === 'video' && state?.following === true);
       button.disabled = !!ownId() && (!state || state.busy);
-      button.textContent = state?.error && state.following == null ? '重试读取关注状态' : state?.following ? '已关注' : '关注';
+      button.textContent = place === 'video'
+        ? (state?.error && state.following == null ? '重试' : '关注')
+        : (state?.error && state.following == null ? '重试读取关注状态' : state?.following ? '已关注' : '关注');
       if (typeof state?.following === 'boolean') button.setAttribute('aria-pressed',String(state.following));
       else button.removeAttribute('aria-pressed');
       status.textContent = button.hidden ? '' : state?.error || '';

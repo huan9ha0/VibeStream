@@ -80,7 +80,8 @@ export function setupProfiles(request, ownId, {token, onUpdate, onVideoDeleted, 
     if (!selected) return;
     const s = selected, profile = s.profile, mine = ownId() === s.id;
     showFollow(profile ? s.id : null);
-    $('profile-tabs').hidden = !mine;
+    $('profile-tabs').hidden = !profile;
+    $('tab-liked').hidden = $('tab-favorites').hidden = !mine;
     for (const tab of ['works','liked','favorites']) {
       $('tab-' + tab).setAttribute('aria-pressed',String(s.tab === tab));
     }
@@ -89,21 +90,26 @@ export function setupProfiles(request, ownId, {token, onUpdate, onVideoDeleted, 
     $('profile-info').hidden = !profile;
     if (profile) {
       avatar(profile);
-      $('following-count').textContent = '关注 ' + profile.followingCount;
-      $('follower-count').textContent = '粉丝 ' + profile.followerCount;
+      $('following-count').firstElementChild.textContent = profile.followingCount;
+      $('follower-count').firstElementChild.textContent = profile.followerCount;
       $('following-count').disabled = $('follower-count').disabled = !mine;
       $('profile-name').textContent = profile.nickname;
       $('profile-bio').textContent = profile.bio || '还没有填写个人简介';
     }
     $('profile-status').textContent = s.infoError || (profile ? '' : '正在读取主页…');
     $('info-retry').hidden = !s.infoError;
-    const liked = s.tab === 'liked', favorite = s.tab === 'favorites', list = s[s.tab], label = liked ? '喜欢' : favorite ? '收藏' : '作品';
-    $('works-label').textContent = label;
-    $('works-count').textContent = !liked && !favorite && profile ? String(profile.workCount) : '';
-    const empty = list.loaded && !list.items.size;
-    const emptyText = liked ? '还没有喜欢的视频' : favorite ? '还没有收藏的视频' : mine ? '你还没有发布作品' : '还没有作品';
-    $('works-status').textContent = [list.error || (list.busy ? '正在加载…' : empty ? emptyText : ''), deleteErrorOwner === s.id ? deleteError : ''].filter(Boolean).join(' · ');
-    $('own-post').hidden = liked || favorite || !mine || !empty || !!list.error;
+    const list = s[s.tab];
+    const empty = list.loaded && !list.items.size && !list.busy && !list.error;
+    const canPost = mine && s.tab === 'works';
+    const emptyText = {
+      works: canPost ? '发布你的第一条作品' : '还没有作品',
+      liked: '还没有点赞的视频',
+      favorites: '还没有收藏的视频'
+    };
+    $('works-status').textContent = list.error || (list.busy ? '正在加载…' : deleteErrorOwner === s.id ? deleteError : '');
+    $('works-empty').hidden = !empty;
+    $('works-empty-message').textContent = empty ? emptyText[s.tab] : '';
+    $('own-post').hidden = !canPost;
     $('works-more').hidden = list.busy || (!list.next && !list.error);
     $('works-more').textContent = list.error ? '重试加载' : '加载更多';
   }

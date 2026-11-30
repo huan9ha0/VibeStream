@@ -3,58 +3,144 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VibeStream · 推荐</title>
-  <link rel="stylesheet" href="/watch.css"><script type="module" src="/watch.js"></script>
+  <link rel="stylesheet" href="/watch.css?v=20261128e">
+  <script type="module" src="/watch.js?v=20261128e"></script>
+  <script type="module" src="/player-controls.js?v=20261128e"></script>
 </head>
 <body>
-<header><strong class="brand"><b>V</b> VibeStream</strong><span class="tag">生活的每一面，都值得看见。</span><button id="notifications-button" hidden>通知<span id="notification-dot" hidden aria-label="有未读通知"></span></button><button id="account">登录</button><button id="logout" hidden>退出登录</button><small id="account-status" role="status"></small></header>
+<header>
+  <strong class="brand"><b>V</b> VibeStream</strong>
+  <div class="head-actions">
+    <div class="account-wrap">
+      <button id="account" aria-haspopup="true" aria-label="账号">
+        <span class="avatar-chip" id="account-avatar">登</span>
+      </button>
+      <div class="account-card" role="dialog" aria-label="账号信息">
+        <div class="account-card-head">
+          <span class="avatar-chip lg" id="card-avatar">登</span>
+          <div class="account-card-id">
+            <strong id="card-name">未登录</strong>
+            <small id="card-bio">登录后可以点赞、评论和投稿</small>
+          </div>
+        </div>
+        <div class="account-card-actions">
+          <button type="button" id="card-me">我的主页</button>
+          <button type="button" id="card-post">投稿</button>
+        </div>
+        <small id="account-status" role="status"></small>
+        <button type="button" id="logout" hidden>退出登录</button>
+      </div>
+    </div>
+  </div>
+  <div class="notification-anchor">
+    <button id="notifications-button" hidden aria-label="通知" title="通知" popovertarget="notifications-panel" aria-controls="notifications-panel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+      <span id="notification-dot" hidden aria-label="有未读通知"></span>
+    </button>
+  </div>
+</header>
 <main>
-  <aside class="rail"><button id="nav-feed" aria-pressed="true">◉　推荐</button><button id="nav-ranking" aria-pressed="false">↗　热榜</button><button id="nav-me" aria-pressed="false">◎　我的</button><button id="nav-post" aria-pressed="false">＋　投稿</button></aside>
+  <aside class="rail">
+    <button id="nav-feed" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 5.5-5.5 2.2 2.2-5.5z"/></svg><span class="label">推荐</span></button>
+    <button id="nav-ranking" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1"/><path d="M4 20s1-1 4-1 5 2 8 2 4-1 4-1"/><path d="M4 10s1-1 4-1 5 2 8 2 4-1 4-1"/></svg><span class="label">热榜</span></button>
+    <button id="nav-me" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3 4.5-4.5 8-4.5s6.5 1.5 8 4.5"/></svg><span class="label">我的</span></button>
+    <button id="nav-post" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span class="label">投稿</span></button>
+  </aside>
+
   <section class="feed" id="feed-screen">
     <p id="submitted-note" hidden role="status">投稿已提交，处理结果会通过通知告诉你。</p>
     <div class="title"><h1 id="player-heading">为你推荐</h1><a href="#feed" id="back-profile" hidden>返回主页</a><span id="position"></span></div>
     <div class="watch">
       <section class="stage" aria-label="视频播放区">
         <div class="screen">
-          <video id="video" playsinline muted loop controls aria-label="当前视频"></video>
+          <div class="stage-bg" id="stage-bg" aria-hidden="true"></div>
+          <video id="video" playsinline muted loop aria-label="当前视频"></video>
           <p id="feed-status" role="status"></p>
           <button id="media-retry" hidden>重新加载</button>
         </div>
-        <div class="meta"><a id="author" hidden></a><button type="button" id="video-follow" hidden>关注</button><small role="status" id="video-follow-status"></small><p id="caption"></p></div>
-        <div class="tools">
-          <button type="button" id="quality" hidden></button>
-          <button id="video-like" disabled aria-label="点赞视频">♡</button>
+        <div class="caption">
+          <div class="author-row">          <div class="actor">
+            <a id="author" class="actor-avatar" hidden></a>
+            <a id="author-name" href="#"></a>
+            <button type="button" id="video-follow" hidden aria-label="关注作者">+</button>
+          </div>
+
+</div>
+          <small id="video-follow-status" role="status"></small>
+          <p id="caption"></p>
+        </div>
+        <div class="actions">
+
+          <button id="video-like" class="act" disabled aria-label="点赞视频" aria-pressed="false">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.6S3.4 15.2 3.4 9.6A4.7 4.7 0 0 1 12 6.9a4.7 4.7 0 0 1 8.6 2.7c0 5.6-8.6 11-8.6 11Z"/></svg>
+            <span class="num" id="like-count"></span>
+          </button>
           <small id="video-like-status" role="status"></small>
-          <button id="video-favorite" disabled aria-label="收藏视频">☆ 收藏</button>
+
+          <button id="toggle" class="act" disabled aria-controls="panel" aria-expanded="false" aria-label="评论">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.6a8.6 8.6 0 0 1-12.4 7.7L3 21l1.8-5.7A8.6 8.6 0 1 1 21 11.6Z"/><path d="M7 11h.01M12 11h.01M17 11h.01" stroke="#222" stroke-width="2.5"/></svg>
+            <span class="num" id="count"></span>
+          </button>
+
+          <button id="video-favorite" class="act" disabled aria-label="收藏视频" aria-pressed="false">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4Z"/></svg>
+            <span class="num" id="favorite-count"></span>
+          </button>
           <small id="video-favorite-status" role="status"></small>
-          <button id="toggle" disabled aria-controls="panel" aria-expanded="false">评论 <span id="count"></span></button>
-          <div><button id="prev" disabled aria-label="上一个视频">↑</button> <button id="next" disabled aria-label="下一个视频">↓</button></div>
+
+
+        </div>
+          <div class="nav-pair"><button id="prev" disabled aria-label="上一个视频"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg></button><button id="next" disabled aria-label="下一个视频"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button></div>
+        <div class="controls">
+          <div class="progress" id="progress" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="fill"></div></div>
+          <div class="ctrl-row">
+            <button class="ctrl" id="play" aria-label="播放/暂停"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+            <span class="time" id="time">00:00 / 00:00</span>
+            <span class="spacer"></span>
+            <button class="quality-pill" id="quality" hidden></button>
+            <div class="volume-control">
+              <div class="volume-slider"><input type="range" id="volume-range" min="0" max="100" step="1" value="100" aria-label="音量"></div>
+              <button class="ctrl" id="volume" aria-label="取消静音"></button>
+            </div>
+            <button class="ctrl" id="fullscreen" aria-label="全屏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+          </div>
         </div>
       </section>
       <aside id="panel" hidden aria-label="评论区">
         <div class="panel-title"><h2>评论 <small id="panel-count"></small></h2><button id="close" aria-label="关闭评论">×</button></div>
         <nav aria-label="评论排序"><button data-sort="hot" aria-pressed="true">最热</button><button data-sort="latest" aria-pressed="false">最新</button><button id="refresh">刷新</button></nav>
-        <div class="scroll"><ul id="comments"></ul><p id="list-status" role="status"></p><button id="more" hidden>加载更多</button></div>
-        <div id="just-posted" hidden></div>
+        <div class="scroll"><div id="just-posted" hidden></div><ul id="comments"></ul><p id="list-status" role="status"></p><button id="more" hidden>加载更多</button></div>
         <form id="composer"><label id="reply-label" for="content">说点什么</label><button id="cancel-reply" type="button" hidden>取消回复</button><textarea id="content" rows="2" placeholder="写下你的评论…"></textarea><div class="bar"><small id="send-status" role="status" aria-live="polite"></small><button class="primary" id="send">发送</button></div></form>
       </aside>
     </div>
   </section>
+
   <section class="feed" id="ranking-screen" hidden aria-labelledby="ranking-heading">
-    <div class="title"><h1 id="ranking-heading">热榜</h1><button type="button" id="ranking-refresh">刷新</button></div>
+    <h1 id="ranking-heading" class="sr-only">热榜</h1>
     <nav aria-label="热榜周期"><button type="button" id="ranking-day" aria-pressed="true">日榜</button><button type="button" id="ranking-week" aria-pressed="false">周榜</button></nav>
-    <p id="ranking-range" class="ranking-range"></p>
-    <small>榜单约每分钟生成，点击刷新查看最新结果。</small>
-    <p id="ranking-status" role="status" aria-live="polite"></p>
+    <p id="ranking-status" role="status"></p>
+    <button id="ranking-refresh" type="button" hidden>重试</button>
     <ol id="ranking-items" class="ranking-items"></ol>
   </section>
-  <section class="feed" id="profile-screen" hidden>
-    <div class="title"><h1 id="profile-heading">个人主页</h1><a href="#feed">返回推荐</a></div>
+
+  <section class="feed" id="profile-screen" hidden aria-labelledby="profile-heading">
+    <h1 id="profile-heading" class="sr-only">个人主页</h1>
     <div id="profile-info" class="profile-info" hidden>
-      <div id="profile-avatar" class="profile-avatar"></div>
-      <div><h2 id="profile-name"></h2><button type="button" id="profile-follow" hidden>关注</button><small role="status" id="profile-follow-status"></small><p id="profile-bio"></p>
-        <div aria-label="关注与粉丝"><button type="button" id="following-count"></button> <button type="button" id="follower-count"></button></div></div>
+      <div id="profile-avatar" class="profile-avatar" aria-hidden="true"></div>
+      <div class="profile-details">
+        <h2 id="profile-name"></h2>
+        <div class="profile-stats" aria-label="关注与粉丝">
+          <button id="following-count" type="button"><strong></strong> 关注</button>
+          <button id="follower-count" type="button"><strong></strong> 粉丝</button>
+        </div>
+        <div class="profile-actions">
+          <button type="button" id="profile-edit-open" hidden>编辑资料</button>
+          <button type="button" id="profile-follow" hidden>关注</button>
+          <small role="status" id="profile-follow-status"></small>
+        </div>
+        <p id="profile-bio"></p>
+      </div>
     </div>
-    <button id="profile-edit-open" class="profile-edit-open" hidden>编辑资料</button>
     <form id="profile-edit" class="profile-edit" hidden>
       <label for="edit-nickname">昵称</label><input id="edit-nickname" name="nickname" required>
       <label for="edit-bio">个人简介</label><textarea id="edit-bio" name="bio" rows="3"></textarea>
@@ -65,37 +151,80 @@
       <div class="bar"><button id="profile-edit-cancel" type="button">取消</button><button id="profile-edit-save" class="primary">保存</button></div>
     </form>
     <p id="profile-status" role="status"></p><button id="info-retry" hidden>重试读取资料</button>
-    <div id="profile-tabs" class="profile-tabs" hidden><button id="tab-works" type="button" aria-pressed="true">作品</button><button id="tab-liked" type="button" aria-pressed="false">喜欢</button><button id="tab-favorites" type="button" aria-pressed="false">收藏</button></div>
-    <h2 class="works-heading"><span id="works-label">作品</span> <small id="works-count"></small></h2>
-    <div id="works-scroll"><div id="works-grid"></div>
-      <p id="works-status" role="status"></p><button id="own-post" hidden>去投稿</button>
+    <div id="profile-tabs" class="profile-tabs" role="group" aria-label="视频分类">
+      <button id="tab-works" type="button" aria-pressed="true">作品</button>
+      <button id="tab-favorites" type="button" aria-pressed="false" hidden>收藏</button>
+      <button id="tab-liked" type="button" aria-pressed="false" hidden>已赞</button>
+    </div>
+    <div id="works-scroll">
+      <div id="works-grid"></div>
+      <p id="works-status" role="status"></p>
+      <div id="works-empty" hidden>
+        <span class="works-empty-icon" aria-hidden="true">▦</span>
+        <p id="works-empty-message" role="status"></p>
+        <button id="own-post" type="button" hidden>去投稿</button>
+      </div>
       <button id="works-more" hidden>加载更多作品</button>
     </div>
   </section>
-    <section id="submission" class="feed" hidden>
-      <div class="title"><h1>投稿</h1></div>
-      <form id="post-form" class="post-card">
-        <label for="post-file">选择视频</label>
-        <input type="file" id="post-file" accept="video/mp4,.mp4">
-        <small>MP4 · 最长 60 秒 · 最大 100 MiB</small>
-        <p id="post-resume" role="status"></p>
-        <video id="post-preview" controls playsinline hidden aria-label="投稿预览"></video>
-        <label for="post-caption">作品文案</label>
-        <textarea id="post-caption" rows="3" placeholder="想和大家分享什么？"></textarea>
+
+  <section id="submission" class="feed" aria-labelledby="post-heading" hidden>
+    <form id="post-form" class="post-layout">
+      <h1 id="post-heading">投稿</h1>
+
+      <section class="post-file-card" aria-label="视频文件">
+        <div class="post-file-summary">
+          <span class="post-file-icon" aria-hidden="true">↑</span>
+          <div class="post-file-info">
+            <h2 id="post-file-name">添加视频</h2>
+            <p id="post-file-meta" hidden></p>
+            <p id="post-file-limits">MP4 · 最长 60 秒 · 最大 60 MiB · 码率不超过 8 Mbps</p>
+          </div>
+          <label class="post-picker" for="post-file">
+            <span id="post-picker-label">选择视频</span>
+            <input type="file" id="post-file" accept="video/mp4,.mp4" aria-describedby="post-file-limits">
+          </label>
+        </div>
         <progress id="post-progress" max="100" hidden aria-label="视频上传进度"></progress>
-        <p id="post-status" role="status" aria-live="polite"></p>
-        <div class="bar"><button id="post-clear" type="button">清空</button><button id="post-send" class="primary" disabled>提交投稿</button></div>
-      </form>
-    </section>
+        <p id="post-resume" role="status"></p>
+        <p id="post-status" role="status"></p>
+      </section>
+
+      <section class="post-details" aria-labelledby="post-details-heading">
+        <h2 id="post-details-heading">详细信息</h2>
+        <div class="post-description">
+          <label for="post-caption">视频描述</label>
+          <textarea id="post-caption" rows="5" placeholder="介绍一下这条视频…" aria-describedby="post-caption-count"></textarea>
+          <p id="post-caption-count">0 / 300</p>
+        </div>
+      </section>
+
+      <section class="post-preview-section" aria-labelledby="post-preview-heading">
+        <h2 id="post-preview-heading">视频预览</h2>
+        <div class="post-preview-frame">
+          <video id="post-preview" controls playsinline preload="metadata" hidden aria-label="投稿预览"></video>
+          <div class="post-preview-empty">
+            <span aria-hidden="true">▷</span>
+            <p>选择视频后在这里预览</p>
+          </div>
+        </div>
+      </section>
+
+      <div class="post-actions">
+        <button id="post-clear" type="button">清空</button>
+        <button id="post-send" class="primary" disabled>提交投稿</button>
+      </div>
+    </form>
+  </section>
 </main>
 <small id="notification-toast" role="status" hidden></small>
-<dialog id="notifications-dialog" aria-labelledby="notifications-title">
-  <div class="panel-title"><h2 id="notifications-title">通知</h2><button id="notifications-close" aria-label="关闭通知">×</button></div>
-  <button id="notifications-refresh">刷新</button>
+<div id="notifications-panel" popover role="region" aria-labelledby="notifications-title">
+  <div class="panel-title"><h2 id="notifications-title">通知</h2><button id="notifications-close" type="button" popovertarget="notifications-panel" popovertargetaction="hide" aria-label="关闭通知">×</button></div>
   <ul id="notification-items"></ul>
-  <small id="notification-status" role="status"></small>
-  <button id="notifications-more" hidden>加载更多</button>
-</dialog>
+  <p id="notification-status" role="status"></p>
+  <button id="notifications-refresh" type="button" hidden>重试</button>
+  <button id="notifications-more" type="button" hidden>查看更早的通知</button>
+</div>
 <dialog id="login" aria-labelledby="auth-title"><form id="login-form"><div class="panel-title"><h2 id="auth-title">登录 VibeStream</h2><button id="dismiss" type="button" aria-label="关闭账号窗口">×</button></div>
   <label>账号<input name="username" autocomplete="username" required></label>
   <label id="register-name" hidden>昵称<input name="nickname" autocomplete="nickname" disabled required></label>

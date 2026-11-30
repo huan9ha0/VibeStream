@@ -1,7 +1,10 @@
+const formatCount = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + '万' : String(n ?? '');
 export function setupVideoLikes({active,signedIn,login,request,token,authError,accepted,favoriteChanged,seedFollow}) {
   const button = document.getElementById('video-like');
+  const likeCount = document.getElementById('like-count');
   const status = document.getElementById('video-like-status');
   const star = document.getElementById('video-favorite');
+  const favoriteCount = document.getElementById('favorite-count');
   const favoriteStatus = document.getElementById('video-favorite-status');
   const states = new Map();
 
@@ -11,13 +14,13 @@ export function setupVideoLikes({active,signedIn,login,request,token,authError,a
     if (typeof state?.liked === 'boolean') button.setAttribute('aria-pressed',String(state.liked));
     else button.removeAttribute('aria-pressed');
     button.setAttribute('aria-label',state?.readError ? '重试读取点赞状态' : state?.liked ? '取消视频点赞' : '点赞视频');
-    button.textContent = (state?.liked ? '♥ ' : '♡ ') + (state?.count ?? video?.likeCount ?? '');
+    likeCount.textContent = formatCount(state?.count ?? video?.likeCount ?? '');
     status.textContent = state?.message || '';
     star.disabled = !video || (signedIn() && (!state || state.loading || state.favoriteSaving || state.missing));
     if (typeof state?.favorited === 'boolean') star.setAttribute('aria-pressed',String(state.favorited));
     else star.removeAttribute('aria-pressed');
     star.setAttribute('aria-label',state?.readError ? '重试读取收藏状态' : state?.favorited ? '取消视频收藏' : '收藏视频');
-    star.textContent = state?.favorited ? '★ 已收藏' : '☆ 收藏';
+    favoriteCount.textContent = formatCount(state?.favoriteCount ?? video?.favoriteCount ?? '');
     favoriteStatus.textContent = state?.favoriteError || '';
   }
 
@@ -103,7 +106,12 @@ export function setupVideoLikes({active,signedIn,login,request,token,authError,a
       return;
     }
     const favorited = !state.favorited;
-    state.favorited = favorited; state.favoriteSaving = true; state.favoriteError = '';
+    // 收藏数就地增减，避免点完还是旧数字。
+    const beforeFavorite = state.favoriteCount ?? video.favoriteCount ?? 0;
+    state.favorited = favorited;
+    state.favoriteCount = Math.max(0, beforeFavorite + (favorited ? 1 : -1));
+    video.favoriteCount = state.favoriteCount;
+    state.favoriteSaving = true; state.favoriteError = '';
     render();
     try {
       const csrf = await token();
@@ -114,6 +122,8 @@ export function setupVideoLikes({active,signedIn,login,request,token,authError,a
     } catch (err) {
       if (states.get(video.id) !== state) return;
       state.favorited = !favorited;
+      state.favoriteCount = beforeFavorite;
+      video.favoriteCount = beforeFavorite;
       state.favoriteError = err.status === 404 ? '视频已不可用' : '收藏状态保存失败，点星标重试';
       if (err.status === 404) {
         state.missing = true;

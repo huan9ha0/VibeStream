@@ -1,11 +1,11 @@
-import {setupNotifications} from './notifications.js';
+import {setupNotifications} from './notifications.js?v=20261128c';
 import {setupRelationLists} from './relation-lists.js';
-import {setupFollows} from './follow.js';
+import {setupFollows} from './follow.js?v=20261128';
 import {setupVideoLikes} from './video-likes.js';
-import {setupProfiles} from './profile.js';
-import {setupSubmission} from './submission.js';
+import {setupProfiles} from './profile.js?v=20261128c';
+import {setupSubmission} from './submission.js?v=20261128e';
 import {setupPlayReporting} from './play-reporting.js';
-import {setupRankings} from './ranking.js';
+import {setupRankings} from './ranking.js?v=20261128c';
 const $ = id => document.getElementById(id);
 const api = '/api/v1';
 async function request(path, options = {}, expectedStatus) {
@@ -43,6 +43,7 @@ const playReporting = setupPlayReporting({
   }
 });
 const pathFor = id => '/videos/' + encodeURIComponent(id) + '/comments';
+const formatCount = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + '万' : String(n ?? '');
 let retryAction;
 function message(text, retry = null) {
   $('feed-status').textContent = text;
@@ -57,7 +58,8 @@ function nav() {
   $('position').textContent = screen === 'feed' && active() ? '第 ' + (index + 1) + ' 条' : '';
 }
 function counts() {
-  $('count').textContent = $('panel-count').textContent = active()?.commentCount ?? '';
+  const n = active()?.commentCount;
+  $('count').textContent = $('panel-count').textContent = n == null ? '' : formatCount(n);
 }
 async function move(direction) {
   if (screen !== 'feed' || loadingFeed) return;
@@ -102,14 +104,34 @@ function forgetVideo(id) {
   ++playRevision;
   playReporting.stop();
   player.pause(); player.removeAttribute('src'); player.load();
-  $('author').hidden = true; $('caption').textContent = '';
+  $('author').hidden = true; $('author-name').textContent = ''; $('caption').textContent = '';
   nav(); counts(); syncVideoLikes();
   if (screen === 'feed') {
     if (active()) showVideo(active()); else move(1);
   } else if (screen === 'work') message('作品已删除');
 }
+// 封面背景：先下好再换，换视频时不会黑一下；
+// 上一次的背景继续留着，直到新封面可用（弱网下很重要）。
+let backdropToken = 0;
+const backdropReady = new Set();
+function setBackdrop(coverUrl) {
+  const el = $('stage-bg'), token = ++backdropToken;
+  if (!coverUrl) return;
+  const apply = () => {
+    if (token !== backdropToken) return;
+    el.style.backgroundImage = 'url("' + coverUrl + '")';
+    el.classList.add('on');
+  };
+  if (backdropReady.has(coverUrl)) { apply(); return; }
+  const image = new Image();
+  image.onload = () => { backdropReady.add(coverUrl); apply(); };
+  image.src = coverUrl;
+}
+
 function showVideo(v, resume = null) {
   playReporting.start(v.id);
+  // 背景取封面做模糊：两侧不再是死黑，也避免纯色割裂。
+  setBackdrop(v.coverUrl);
   $('author').hidden = false; $('author').href = '#user/' + v.author.id;
   const badge = document.createElement('span'); badge.className = 'avatar';
   badge.textContent = Array.from(v.author.nickname)[0] || '·';
@@ -117,7 +139,9 @@ function showVideo(v, resume = null) {
     const image = new Image(); image.alt = ''; image.className = 'avatar';
     image.onload = () => badge.replaceChildren(image); image.src = v.author.avatarUrl;
   }
-  $('author').replaceChildren(badge,'@' + v.author.nickname);
+  $('author').replaceChildren(badge);
+  $('author-name').textContent = '@' + v.author.nickname;
+  $('author-name').href = '#user/' + v.author.id;
   $('caption').textContent = v.caption;
   nav(); counts(); message(''); syncVideoLikes();
   qualityButton(v);
@@ -138,8 +162,16 @@ function selectedSource(v) {
 }
 function qualityButton(v) {
   const button = $('quality');
-  button.hidden = !v.economy;
-  button.textContent = v.original ? '原画 · 切换省流' : '省流 · 切换原画';
+  button.hidden = false;
+  // 只显示当前画质，点击即切换。
+  button.textContent = v.original || !v.economy ? '原画' : '省流';
+  if (!v.economy) {
+    // 没有省流版本（例如源片本身就是 480p），当前只能是原画。
+    button.title = '这条视频没有省流版本';
+    button.disabled = true;
+    return;
+  }
+  button.title = '点击切换画质';
   button.disabled = false;
 }
 async function playVideo(v, refresh = false, resume = null) {
@@ -168,12 +200,27 @@ async function playVideo(v, refresh = false, resume = null) {
     qualityButton(v);
     if (resume) {
       $('quality').disabled = true;
-      player.addEventListener('loadedmetadata',() => {
+      // 分片 MP4 的 mvhd 可能是 0，loadedmetadata 时 duration 只有几十毫秒。
+      // 这时不能拿它去 clamp，否则进度会被重置到开头（表现为"切画质就卡住"）。
+      let waited = 0;
+      const seekWhenReady = () => {
         if (rev !== playRevision) return;
-        player.currentTime = Math.min(resume.time,player.duration || resume.time);
+        const known = Number.isFinite(player.duration) && player.duration > 0.5;
+        if (!known && waited < 8000) {
+          // 老的分片 MP4 要下够数据才知道时长，这段时间不要乱 seek。
+          waited += 120;
+          message('正在切换画质…');
+          setTimeout(seekWhenReady, 120);
+          return;
+        }
+        const target = known ? Math.min(resume.time, player.duration - 0.05) : 0;
+        if (Math.abs(player.currentTime - target) > 0.25) player.currentTime = Math.max(0, target);
         qualityButton(v);
+        message('');
         if (resume.playing) player.play().catch(() => {});
-      }, {once:true});
+      };
+      player.addEventListener('loadedmetadata', seekWhenReady, {once:true});
+      message('正在切换画质…');
     } else player.play().catch(() => {});
   } catch (err) {
     if (rev === playRevision) message(err.message, () => playVideo(v,true,resume));
@@ -200,7 +247,12 @@ $('prev').onclick = () => move(-1);
 $('next').onclick = () => move(1);
 document.addEventListener('keydown', event => {
   if (screen !== 'feed' || $('login').open || event.target.closest('#panel,input,textarea,button,video')) return;
-  if (['ArrowUp','ArrowDown'].includes(event.key)) { event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1); }
+  if (event.key === 'ArrowDown') { event.preventDefault(); move(1); }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1); }
+  else if (event.key === 'l' || event.key === 'L') { event.preventDefault(); $('video-like').click(); }
+  else if (event.key === 'c' || event.key === 'C') { event.preventDefault(); $('toggle').click(); }
+  else if (event.key === 'f' || event.key === 'F') { event.preventDefault(); $('video-follow').click(); }
+  else if (event.key === ' ') { event.preventDefault(); player.paused ? player.play().catch(() => {}) : player.pause(); }
 });
 
 // 只在当前页面记住最近 6 个视频。点赞状态由同一视频的两种排序共用。
@@ -253,7 +305,7 @@ function resetComments(refresh = false) {
 function renderPanel(target) {
   if (target !== view) return;
   renderRows();
-  $('list-status').textContent = target.busy ? '加载中…' : target.error || (target.rows.size ? '' : '还没有评论，来说第一句吧。');
+  $('list-status').textContent = target.busy ? '加载中…' : target.error || (target.rows.size || target.pinned ? '' : '还没有评论，来说第一句吧。');
   $('more').textContent = target.retry ? '重试' : '加载更多';
   $('more').hidden = target.busy || !(target.retry || target.cursor);
 }
@@ -511,6 +563,19 @@ async function deleteComment(item, rootId) {
     if (active() === video) { counts(); if (view) renderPanel(view); composer(); }
   }
 }
+// 抖音式相对时间：刚刚 / 12分钟前 / 3小时前 / 2天前 / 5月6日
+function relativeTime(iso) {
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return '';
+  const diff = Math.max(0, (Date.now() - time) / 1000);
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return Math.floor(diff / 60) + '分钟前';
+  if (diff < 86400) return Math.floor(diff / 3600) + '小时前';
+  if (diff < 86400 * 7) return Math.floor(diff / 86400) + '天前';
+  const date = new Date(time);
+  return (date.getMonth() + 1) + '月' + date.getDate() + '日';
+}
+
 function commentNode(c, rootId = null) {
   const li = document.createElement('li'); li.className = 'comment'; li.dataset.id = c.id;
   const avatar = document.createElement('a'); avatar.className = 'avatar';
@@ -524,18 +589,23 @@ function commentNode(c, rootId = null) {
   name.href = avatar.href; name.className = 'author-link';
   const text = document.createElement('p'), detail = document.createElement('small');
   name.textContent = c.author.nickname; text.textContent = c.content;
-  detail.textContent = new Date(c.createdAt).toLocaleString('zh-CN') + (c.replyCount ? ' · ' + c.replyCount + ' 条回复' : '');
+  detail.textContent = relativeTime(c.createdAt) + (c.replyCount ? ' · 展开 ' + c.replyCount + ' 条回复' : '');
   body.append(name);
   if (rootId !== null) {
     const who = document.createElement('small');
-    who.textContent = c.replyToNickname ? ' 回复 @' + c.replyToNickname : ' 回复的评论已删除';
+    who.className = 'reply-to';
+    who.textContent = c.replyToNickname ? '回复 @' + c.replyToNickname : '回复的评论已删除';
     body.append(who);
   }
-  body.append(text, detail, likeButton(c), action('回复', () => selectReply(rootId ?? c.id,c)));
+  body.append(text, detail);
+  // 动作行单独一行（抖音式：回复 / 点赞 / 删除 一排小字）
+  const actions = document.createElement('div'); actions.className = 'comment-actions';
+  actions.append(likeButton(c), action('回复', () => selectReply(rootId ?? c.id,c)));
   if (user && user.id === c.author.id) {
     const del = action('删除', () => deleteComment(c, rootId));
-    del.className = 'comment-delete'; del.disabled = busyWriting(active().id); body.append(del);
+    del.className = 'comment-delete'; del.disabled = busyWriting(active().id); actions.append(del);
   }
+  body.append(actions);
   if (rootId === null) body.append(threadNode(c));
   li.append(avatar, body); return li;
 }
@@ -612,6 +682,24 @@ $('composer').onsubmit = async event => {
 };
 const inbox = setupNotifications(request, async () => (csrf ??= (await request('/auth/csrf')).csrfToken),
   err => { if (err.code === 'CSRF_INVALID') csrf = null; if (err.status === 401) setUser(null); });
+// 顶栏头像 + hover 卡片：有头像就显示图片，否则显示昵称首字。
+function renderAccountChip(value) {
+  const initial = Array.from(value?.nickname || '登')[0] || '登';
+  for (const id of ['account-avatar','card-avatar']) {
+    const chip = $(id);
+    if (!chip) continue;
+    chip.replaceChildren(initial);
+    if (!value?.avatarUrl) continue;
+    const image = new Image(); image.alt = '';
+    image.onload = () => chip.replaceChildren(image);
+    image.src = value.avatarUrl;
+  }
+  $('card-name').textContent = value?.nickname || '未登录';
+  $('card-bio').textContent = value?.bio
+    || (value ? '还没有填写简介' : '登录后可以点赞、评论和投稿');
+  $('account').setAttribute('aria-label', value ? '账号：' + value.nickname : '登录');
+}
+
 function setUser(value) {
   authRevision++;
   for (const panel of panels.values()) panel.states.clear();
@@ -622,7 +710,7 @@ function setUser(value) {
   if (changedAccount) { relationLists.reset(); follows.reset(); videoLikes.reset(); }
   syncVideoLikes();
   if (view) { renderRows(); syncLikes(view); }
-  $('account').textContent = value?.nickname || '登录';
+  renderAccountChip(value);
   $('logout').hidden = !value;
   $('account-status').textContent = '';
   if (changedAccount) profiles.authChanged(); else profiles.render();
@@ -654,6 +742,8 @@ function openMine() {
   else { mineAfterLogin = true; showLogin(); }
 }
 $('account').onclick = openMine;
+$('card-me').onclick = openMine;
+$('card-post').onclick = () => { location.hash = 'post'; };
 $('nav-me').onclick = openMine;
 $('dismiss').onclick = () => $('login').close();
 $('login').oncancel = event => { if ($('submit-login').disabled) event.preventDefault(); };
@@ -738,7 +828,9 @@ const profiles = setupProfiles(request,() => user?.id, {
   onUpdate:profile => {
     if (!user) return;
     user.nickname = profile.nickname;
-    $('account').textContent = profile.nickname || '登录';
+    user.avatarUrl = profile.avatarUrl;
+    user.bio = profile.bio;
+    renderAccountChip(user);
   },
   authError:err => {
     if (err.status === 401) { csrf = null; setUser(null); showLogin(); }
@@ -829,7 +921,7 @@ async function route(event) {
   $('nav-ranking').setAttribute('aria-pressed',String(!!history.state?.fromRanking));
   if (history.state?.fromRanking) $('nav-me').setAttribute('aria-pressed','false');
   player.removeAttribute('src'); player.load();
-  $('author').hidden = true; $('caption').textContent = ''; nav(); counts(); message('正在加载作品…');
+  $('author').hidden = true; $('author-name').textContent = ''; $('caption').textContent = ''; nav(); counts(); message('正在加载作品…');
   try {
     const data = await request('/videos/' + id + '/playback');
     if (version !== routeVersion) return;
