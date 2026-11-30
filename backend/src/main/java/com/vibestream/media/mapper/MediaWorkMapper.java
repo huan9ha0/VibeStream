@@ -5,13 +5,14 @@ import org.apache.ibatis.annotations.*;
 @Mapper
 public interface MediaWorkMapper {
     record Job(long id, long owner, String bucket, String objectKey, String etag, String name,
-               long size, String caption, long version, int attempts, boolean expired) {}
+               long size, String caption, long version, int attempts, boolean expired, String traceId) {}
 
     // 只领取已提交文案的任务。过期执行者的版本在重新领取时失效。
     String SELECT_JOB = """
         SELECT id,user_id AS owner,bucket,object_key AS objectKey,source_etag AS etag,
                file_name AS name,expected_size AS size,caption,state_version AS version,
-               attempt_count AS attempts,(expires_at <= UTC_TIMESTAMP(3)) AS expired
+               attempt_count AS attempts,(expires_at <= UTC_TIMESTAMP(3)) AS expired,
+               trace_id AS traceId
         FROM video_upload_task WHERE caption IS NOT NULL
         """;
 

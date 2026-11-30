@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Component
 @RequiredArgsConstructor
 public class EconomyVideoWorker {
+    @org.springframework.beans.factory.annotation.Value("${vibestream.jobs.media-enabled:true}")
+    private boolean mediaJobsEnabled = true;
     private final EconomyTaskMapper jobs;
     private final UploadMapper files;
     private final S3Client storage;
@@ -34,8 +36,9 @@ public class EconomyVideoWorker {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy = new AtomicBoolean();
 
-    @Scheduled(fixedDelay = 3000)
+    @Scheduled(fixedDelay=3000)
     public void scan() {
+        if (!mediaJobsEnabled) return;
         if (busy.compareAndSet(false, true)) {
             worker.execute(() -> {
                 try { runOne(); }

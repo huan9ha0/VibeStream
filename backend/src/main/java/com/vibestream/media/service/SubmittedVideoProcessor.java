@@ -46,7 +46,7 @@ public class SubmittedVideoProcessor {
 
     public Output process(Job job) throws IOException, InterruptedException {
         Path source = Files.createTempFile("vibestream-video-", ".mp4");
-        Path cover = null;
+        Path cover = null, playable = null;
         try {
             var request = GetObjectRequest.builder().bucket(job.bucket()).key(job.objectKey()).ifMatch(job.etag()).build();
             try (var input = storage.getObject(request)) {
@@ -72,12 +72,16 @@ public class SubmittedVideoProcessor {
             // 先登记待清理记录。崩溃或丢失执行权时未关联的输出仍能按期清理。
             uploads.reserve(file);
             uploads.reserveCover(picture);
-            storage.putObject(r -> r.bucket(job.bucket()).key(file.getKey()).contentType("video/mp4"), RequestBody.fromFile(source));
+            // 原片统一转封装：分片 MP4（delay_moov）的 mvhd 时长为 0，
+            // 浏览器必须下完整个文件才知道总时长，拖进度条会卡、播放器会当成"只有 1 秒"。
+            playable = normalize(source);
+            storage.putObject(r -> r.bucket(job.bucket()).key(file.getKey()).contentType("video/mp4"), RequestBody.fromFile(playable));
             storage.putObject(r -> r.bucket(job.bucket()).key(picture.getKey()).contentType("image/jpeg"), RequestBody.fromFile(cover));
             return new Output(file.getId(), picture.getId(), info, Files.size(cover), image.getWidth(), image.getHeight());
         } finally {
             cleanup(source);
             if (cover != null) cleanup(cover);
+            if (playable != null && !playable.equals(source)) cleanup(playable);
         }
     }
 
@@ -96,9 +100,11 @@ public class SubmittedVideoProcessor {
                     "-vf", "scale='if(gte(iw,ih),-2,480)':'if(gte(iw,ih),480,-2)'",
                     "-c:v", "libx264", "-threads", "1", "-preset", "fast", "-crf", "26",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
-                    "-movflags", "+frag_keyframe+delay_moov+default_base_moof", "-f", "mp4", "pipe:1")
+                    // 普通 MP4 + faststart：mvhd 写回总时长、moov 前置，
+                    // 浏览器一开始就知道时长，拖进度条不用等下完整文件。
+                    "-movflags", "+faststart", "-f", "mp4", output.toAbsolutePath().toString())
                     .redirectError(ProcessBuilder.Redirect.INHERIT)
-                    .redirectOutput(output.toFile()).start();
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
             try {
                 if (!process.waitFor(120, TimeUnit.SECONDS)) throw new IOException("省流转码超时");
                 if (process.exitValue() != 0 || Files.size(output) == 0) throw new IOException("省流转码失败");
@@ -111,6 +117,32 @@ public class SubmittedVideoProcessor {
         } finally {
             if (!keep) cleanup(output);
         }
+    }
+
+    /**
+     * 转封装成普通 MP4（moov 前置、mvhd 写回总时长）。流拷贝，不解码。
+     * 失败时退回原文件，不影响投稿流程。
+     */
+    private Path normalize(Path source) {
+        Path output = null;
+        try {
+            output = Files.createTempFile("vibestream-playable-", ".mp4");
+            var process = new ProcessBuilder(ffmpeg, "-nostdin", "-y", "-v", "error",
+                    "-threads", "1", "-protocol_whitelist", "file", "-f", "mov",
+                    "-enable_drefs", "0", "-use_absolute_path", "0", "-max_pixels", "16777216",
+                    "-i", source.toAbsolutePath().toString(),
+                    "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
+                    "-movflags", "+faststart", "-f", "mp4", output.toAbsolutePath().toString())
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            if (process.waitFor(60, TimeUnit.SECONDS) && process.exitValue() == 0
+                    && Files.size(output) > 0) {
+                return output;
+            }
+        } catch (Exception ignored) {
+            // 转封装失败就用原件，保持原有行为。
+        }
+        if (output != null) cleanup(output);
+        return source;
     }
 
     private void makeCover(Path source, Path cover) throws IOException, InterruptedException {

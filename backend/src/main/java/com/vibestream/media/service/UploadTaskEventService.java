@@ -20,6 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Service
 @RequiredArgsConstructor
 public class UploadTaskEventService {
+    @org.springframework.beans.factory.annotation.Value("${vibestream.jobs.media-enabled:true}")
+    private boolean mediaJobsEnabled = true;
     private static final int MAX_TOTAL = 200;
     private static final long TIMEOUT_MS = 120_000L;
     private final VideoUploadTaskMapper tasks;
@@ -114,8 +116,9 @@ public class UploadTaskEventService {
         }
     }
 
-    @Scheduled(fixedDelay = 15000)
+    @Scheduled(fixedDelay=15000)
     public void heartbeat() {
+        if (!mediaJobsEnabled) return;
         for (var connection : snapshot()) {
             synchronized (connection) {
                 if (connection.closed.get()) continue;

@@ -12,11 +12,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Component
 @RequiredArgsConstructor
 public class UploadCleanup {
+    @org.springframework.beans.factory.annotation.Value("${vibestream.jobs.media-enabled:true}")
+    private boolean mediaJobsEnabled = true;
     private final UploadMapper uploads;
     private final S3Client storage;
     private final AtomicBoolean running=new AtomicBoolean();
     @Scheduled(fixedDelay=60000,initialDelay=60000)
     public void tick() {
+        if (!mediaJobsEnabled) return;
         if(!running.compareAndSet(false,true)) return;
         Thread.startVirtualThread(()->{
             try {

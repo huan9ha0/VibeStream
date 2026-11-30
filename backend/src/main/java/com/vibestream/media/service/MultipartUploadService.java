@@ -59,7 +59,8 @@ public class MultipartUploadService {
             if (number == null || number < 1 || number > count(task) || !unique.add(number)) throw invalid("分片编号无效或重复");
         }
         Instant deadline = task.getExpiresAt().toInstant(ZoneOffset.UTC);
-        long seconds = Math.min(600, Duration.between(Instant.now(), deadline).getSeconds());
+        // 单个分片也要能扛住慢链路；任务本身 24 小时有效。
+        long seconds = Math.min(1800, Duration.between(Instant.now(), deadline).getSeconds());
         if (seconds < 1) throw new SubmissionException(410, "UPLOAD_TASK_EXPIRED", "上传任务已过期");
         var items = new ArrayList<PartUrl>();
         try {

@@ -22,10 +22,14 @@ class VideoUploadTaskWorkerTest {
     final SubmittedVideoProcessor processor = mock(SubmittedVideoProcessor.class);
     final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     final AppUserMapper users = mock(AppUserMapper.class, RETURNS_DEEP_STUBS);
+    final io.micrometer.core.instrument.MeterRegistry registry =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
     final MediaWorkMapper.Job job = new MediaWorkMapper.Job(5, 2, "bucket", "key", "etag", "x.mp4",
-            100, "测试", 1, 0, false);
+            100, "测试", 1, 0, false, "trace-1");
+    final com.vibestream.media.service.UploadMetrics metrics =
+            new com.vibestream.media.service.UploadMetrics(registry);
     final VideoUploadTaskWorker worker = new VideoUploadTaskWorker(work, uploads, videos, users, notifications,
-            processor, new TransactionTemplate(manager));
+            processor, new TransactionTemplate(manager), metrics);
 
     @BeforeEach void setup() {
         when(manager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());

@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Component
 @Slf4j
 public class MultipartUploadCleanup {
+    @org.springframework.beans.factory.annotation.Value("${vibestream.jobs.media-enabled:true}")
+    private boolean mediaJobsEnabled = true;
     private final S3Client storage;
     private final String bucket;
     private final VideoUploadTaskMapper tasks;
@@ -31,8 +33,9 @@ public class MultipartUploadCleanup {
     }
 
     // 任务最多有效24小时。48小时后回收孤儿和放弃的会话，覆盖创建后未保存编号就崩溃的窗口。
-    @Scheduled(fixedDelay = 60000, initialDelay = 60000)
+    @Scheduled(fixedDelay=60000, initialDelay = 60000)
     public void tick() {
+        if (!mediaJobsEnabled) return;
         if (!running.compareAndSet(false, true)) return;
         Thread.startVirtualThread(() -> {
             try {

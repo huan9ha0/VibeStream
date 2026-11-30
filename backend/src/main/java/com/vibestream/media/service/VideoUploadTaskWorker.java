@@ -17,12 +17,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
+import java.time.Duration;
 import java.util.concurrent.*;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class VideoUploadTaskWorker {
+    @org.springframework.beans.factory.annotation.Value("${vibestream.jobs.media-enabled:true}")
+    private boolean mediaJobsEnabled = true;
     private final MediaWorkMapper work;
     private final UploadMapper uploads;
     private final VideoPublishMapper videos;
@@ -30,14 +33,27 @@ public class VideoUploadTaskWorker {
     private final NotificationWriteService notifications;
     private final SubmittedVideoProcessor processor;
     private final TransactionTemplate transactions;
-    private final Semaphore slots = new Semaphore(2);
-    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private final UploadMetrics metrics;
+    /** 并发度可配置：每个任务会起 ffmpeg 子进程，线程数要与 CPU 余量匹配。 */
+    private Semaphore slots;
+    private ExecutorService pool;
     private final ConcurrentMap<Job, Thread> active = new ConcurrentHashMap<>();
     @Value("${storage.processing.max-attempts:3}")
     private int maxAttempts = 3;
 
-    @Scheduled(fixedDelay = 2000)
+    @Value("${storage.processing.concurrency:4}")
+    private int concurrency = 4;
+
+    @jakarta.annotation.PostConstruct
+    void initWorkers() {
+        // @Value 在构造之后注入，所以线程池延后创建。
+        this.slots = new Semaphore(concurrency);
+        this.pool = Executors.newFixedThreadPool(concurrency);
+    }
+
+    @Scheduled(fixedDelay=2000)
     public void scan() {
+        if (!mediaJobsEnabled) return;
         int available = slots.availablePermits();
         for (int i = 0; i < available && slots.tryAcquire(); i++) {
             try {
@@ -73,6 +89,9 @@ public class VideoUploadTaskWorker {
         Job job = claim();
         if (job == null) return;
         long version = job.version() + 1;
+        long startedAt = System.nanoTime();
+        // 后台线程没有 HTTP 上下文，用任务里记录的 requestId 还原日志串联。
+        if (job.traceId() != null) org.slf4j.MDC.put("requestId", job.traceId());
         active.put(job, Thread.currentThread());
         try {
             var output = processor.process(job);
@@ -109,11 +128,14 @@ public class VideoUploadTaskWorker {
             log.warn("投稿处理未完成 taskId={} version={} code={}", job.id(), version, code, error);
             finishFailure(job, version, code, temporary);
         } finally {
+            metrics.recordProcessing(Duration.ofNanos(System.nanoTime() - startedAt));
+            org.slf4j.MDC.remove("requestId");
             active.remove(job);
         }
     }
 
     private void finishFailure(Job job, long version, String code, boolean temporary) {
+        metrics.recordFailure(code);
         transactions.executeWithoutResult(tx -> {
             if (temporary && job.attempts() + 1 < maxAttempts) {
                 work.retry(job.id(), version, code);
@@ -123,8 +145,9 @@ public class VideoUploadTaskWorker {
         });
     }
 
-    @Scheduled(fixedDelay = 20000)
+    @Scheduled(fixedDelay=20000)
     public void renewLeases() {
+        if (!mediaJobsEnabled) return;
         active.forEach((job, thread) -> {
             if (work.renew(job.id(), job.version() + 1) == 0)
                 active.computeIfPresent(job, (current, executing) -> {

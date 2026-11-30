@@ -34,6 +34,7 @@ public interface VideoUploadTaskMapper {
         private String errorCode;
         private Integer attemptCount;
         private Long stateVersion;
+        private String traceId;
         private Boolean fresh;
     }
 
@@ -169,14 +170,26 @@ public interface VideoUploadTaskMapper {
     @Insert("""
         INSERT INTO video_upload_task (
             user_id, request_id, file_name, expected_size,
-            bucket, object_key, status, expires_at, upload_mode, part_size_bytes
+            bucket, object_key, status, expires_at, upload_mode, part_size_bytes, trace_id
         )
         VALUES (
             #{userId}, #{requestId}, #{fileName}, #{expectedSize},
             #{bucket}, #{objectKey}, 'UPLOADING',
-            UTC_TIMESTAMP(3) + INTERVAL 24 HOUR, #{uploadMode}, #{partSizeBytes}
+            UTC_TIMESTAMP(3) + INTERVAL 24 HOUR, #{uploadMode}, #{partSizeBytes}, #{traceId}
         )
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(Task task);
+
+    /** 各状态任务数，用于业务指标采样。 */
+    @Select("SELECT status AS status, COUNT(*) AS total FROM video_upload_task GROUP BY status")
+    java.util.List<java.util.Map<String, Object>> countByStatusRaw();
+
+    default java.util.Map<String, Long> countByStatus() {
+        var result = new java.util.LinkedHashMap<String, Long>();
+        for (var row : countByStatusRaw()) {
+            result.put(String.valueOf(row.get("status")), ((Number) row.get("total")).longValue());
+        }
+        return result;
+    }
 }

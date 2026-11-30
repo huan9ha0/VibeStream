@@ -39,7 +39,13 @@ public class VideoUploadTaskService {
     @Value("${storage.multipart.enabled:true}")
     private boolean multipartEnabled = true;
 
-    private static final long MAX_BYTES = 100L * 1024 * 1024;
+    /**
+     * 单文件上限。默认 60 MiB，与「60 秒 × 8 Mbps ≈ 60 MB」对齐——
+     * 若仍写 100 MiB，那么任何合法文件（≤8Mbps、≤60s）都到不了 100 MiB，
+     * 前端提示与实际能力不一致。
+     */
+    @Value("${storage.max-bytes:62914560}")
+    private long maxBytes = 60L * 1024 * 1024;
     private final VideoUploadTaskMapper tasks;
     private final AppUserMapper users;
     private final String bucket;
@@ -78,6 +84,8 @@ public class VideoUploadTaskService {
         task.setRequestId(requestId);
         task.setFileName(request.fileName());
         task.setExpectedSize(request.sizeBytes());
+        // 记录发起请求的 requestId，后台处理日志沿用它。
+        task.setTraceId(org.slf4j.MDC.get("requestId"));
         if (multipartEnabled && request.sizeBytes() >= MULTIPART_THRESHOLD) {
             task.setUploadMode("MULTIPART");
             task.setPartSizeBytes(PART_SIZE_BYTES);
@@ -129,8 +137,8 @@ public class VideoUploadTaskService {
             throw storageFailure(exception);
         }
         Long size = object.contentLength();
-        if (size != null && size > MAX_BYTES) {
-            throw new SubmissionException(413, "FILE_TOO_LARGE", "视频不能超过 100 MiB");
+        if (size != null && size > maxBytes) {
+            throw new SubmissionException(413, "FILE_TOO_LARGE", "视频不能超过 " + (maxBytes / (1024 * 1024)) + " MiB");
         }
         if (size == null || size <= 0 || !size.equals(task.getExpectedSize())) {
             throw new SubmissionException(422, "MEDIA_INVALID", "实际文件大小与声明不一致，请重新上传");
@@ -271,7 +279,8 @@ public class VideoUploadTaskService {
             throw new IllegalStateException("待上传任务缺少过期时间");
         }
         Instant deadline = task.getExpiresAt().toInstant(ZoneOffset.UTC);
-        long seconds = Math.min(600, Duration.between(Instant.now(), deadline).getSeconds());
+        // 慢链路上大文件可能传十几分钟，600s 会在中途过期；任务本身 24 小时有效。
+        long seconds = Math.min(1800, Duration.between(Instant.now(), deadline).getSeconds());
         if (seconds < 1) {
             throw new SubmissionException(410, "UPLOAD_TASK_EXPIRED", "上传任务即将过期，请重新创建");
         }
@@ -334,7 +343,7 @@ public class VideoUploadTaskService {
         String message = switch (code) {
             case "MEDIA_INVALID" -> "文件损坏或不是有效的 MP4 视频";
             case "MEDIA_TYPE_UNSUPPORTED" -> "视频编码不受支持，请更换视频";
-            case "FILE_TOO_LARGE" -> "视频不能超过 100 MiB";
+            case "FILE_TOO_LARGE" -> "视频不能超过 " + (maxBytes / (1024 * 1024)) + " MiB";
             case "STORAGE_UNAVAILABLE" -> "视频存储暂不可用，请稍后重试";
             case "SERVICE_UNAVAILABLE" -> "媒体处理暂不可用，请稍后重试";
             default -> "视频处理失败，请稍后联系管理员";
@@ -358,13 +367,14 @@ public class VideoUploadTaskService {
             throw new SubmissionException(400, "INVALID_ARGUMENT", "文件名无效");
         }
         if (!name.toLowerCase(Locale.ROOT).endsWith(".mp4")) {
-            throw new SubmissionException(422, "MEDIA_INVALID", "当前只支持 MP4 视频");
+            // 格式不支持用 415，与 probe 的判定保持一致（422 只用于内容损坏/不合规）。
+            throw new SubmissionException(415, "MEDIA_TYPE_UNSUPPORTED", "仅支持 MP4 容器");
         }
         if (request.sizeBytes() == null || request.sizeBytes() <= 0) {
             throw new SubmissionException(400, "INVALID_ARGUMENT", "文件大小必须大于0");
         }
-        if (request.sizeBytes() > MAX_BYTES) {
-            throw new SubmissionException(413, "FILE_TOO_LARGE", "视频不能超过 100 MiB");
+        if (request.sizeBytes() > maxBytes) {
+            throw new SubmissionException(413, "FILE_TOO_LARGE", "视频不能超过 " + (maxBytes / (1024 * 1024)) + " MiB");
         }
     }
 }

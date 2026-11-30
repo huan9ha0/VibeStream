@@ -13,7 +13,7 @@ class EconomyVideoIT {
     @Test
     @EnabledIfEnvironmentVariable(named = "VIBESTREAM_TRANSCODE_SAMPLE", matches = ".+")
     void encodeRealVideo() throws Exception {
-        var probe = new VideoProbe("ffprobe", new ObjectMapper());
+        var probe = new VideoProbe("ffprobe", new ObjectMapper(), 8_000_000L, 60);
         var processor = new SubmittedVideoProcessor(null, probe, null, "");
         Path source = Path.of(System.getenv("VIBESTREAM_TRANSCODE_SAMPLE"));
         var original = probe.inspect(source);
