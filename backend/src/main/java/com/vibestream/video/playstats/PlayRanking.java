@@ -90,17 +90,15 @@ public class PlayRanking {
         return new Board(date, List.copyOf(items));
     }
 
-    // 北京时间跨日后不再改写已封榜日期。待切换的周榜设置兜底过期时间。
+    // 只累加日榜：周榜由 refreshWeek() 用最近 7 天的日榜 ZUNIONSTORE 重建，
+    // 所以每次播放再累加周榜、再读一次活跃周指针都是重复劳动（切换时会被覆盖）。
+    // 北京时间跨日后不再改写已封榜日期。
     private static final DefaultRedisScript<Long> COUNT = new DefaultRedisScript<>("""
             local now = tonumber(redis.call('TIME')[1])
             local start = tonumber(ARGV[2])
             if now < start or now >= start + 86400 then return 0 end
             redis.call('ZINCRBY', KEYS[1], 1, ARGV[1])
             redis.call('EXPIREAT', KEYS[1], start + 8 * 86400)
-            redis.call('ZINCRBY', KEYS[2], 1, ARGV[1])
-            if redis.call('GET', KEYS[3]) ~= ARGV[3] then
-                redis.call('EXPIREAT', KEYS[2], start + 8 * 86400)
-            end
             return 1
             """, Long.class);
 
@@ -119,8 +117,7 @@ public class PlayRanking {
             """, Long.class);
 
     void count(LocalDate date, long videoId) {
-        redis.execute(COUNT, List.of(dayKey(date), PREFIX + "week:" + date, ACTIVE),
-                Long.toString(videoId), start(date), date.toString());
+        redis.execute(COUNT, List.of(dayKey(date)), Long.toString(videoId), start(date));
     }
 
     // 一分钟内补做启动、跨日或失败后的切换；同一天重复调用只检查指针。
