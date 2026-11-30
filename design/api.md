@@ -14,7 +14,7 @@
 - 不向前端返回密码哈希、存储凭据、内部对象路径或数据库实体全字段。浏览器获得的签名 URL 本身属于临时读取凭证，不写入访问日志。
 - 昵称、简介、文案、评论均按纯文本展示；长度按 Unicode 码点计算。服务端统一去除这些文本首尾空白后校验；密码不裁剪、不自动规范化。
 - 请求体字段采用白名单，未定义字段返回 400；PATCH 中未出现的字段不变，null 只有明确允许的字段可用。
-- 私有数据、认证响应、包含个人互动状态或签名地址的响应使用 `Cache-Control: no-store`。第一版不引入公共 API 缓存。
+- 私有数据、认证响应、个人状态和签名地址响应使用 `Cache-Control: no-store`。第一版不引入公共 API 缓存。
 
 成功响应示例（HTTP 200）：
 
@@ -73,7 +73,7 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 | 登录与退出 | 登录成功重新生成会话并轮换 CSRF Token；退出成功后失效当前会话并清 Cookie |
 | 来源限制 | 不允许任意来源携带凭据；确需跨域时只允许明确的前端 Origin |
 
-- 公开读取：无会话或会话过期按游客返回 `viewer: null`；有效会话返回个人状态。会话查询故障返回 503，不能伪装成未点赞。
+- 公开读取：推荐流不包含个人状态；登录后通过个人状态接口单独读取。该接口要求本人登录，状态查询故障返回503，不能伪装成未点赞。
 - 受保护接口：先验证身份，再验证 CSRF 与资源权限；会话过期返回 401，Redis 故障返回 503，停用账号写入返回 403 `ACCOUNT_DISABLED`。
 - 登录和注册使用匿名 CSRF 上下文；缺失或不匹配返回 403 `CSRF_INVALID`。前端重新获取后由用户重试，不自动重放评论或上传。
 
@@ -87,7 +87,7 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 | POST /auth/register | 游客+CSRF | {username, password, nickname} | 201，{userId}，注册后不自动登录 |
 | POST /auth/login | 游客+CSRF | {username, password} | {user: {id, nickname}, sessionExpiresAt, csrfToken}，同时设置 Cookie |
 | POST /auth/logout | 本人+CSRF | 无 | null，删除当前会话和 Cookie |
-| GET /me | 本人 | 无 | 本人资料 |
+| GET /me | 本人 | 无 | 当前基础资料：{id, username, nickname, bio} |
 | PATCH /me | 本人+CSRF | multipart/form-data：nickname?、bio?、avatar?（图片文件）、resetAvatar?（布尔值） | 本人资料 |
 | GET /users/{userId} | 游客 | userId | 昵称、头像、简介、公开作品数 |
 
@@ -103,7 +103,8 @@ cursor 是服务端生成的不可解释字符串，绑定列表类型、目标�
 
 | 方法与路径 | 权限 | 请求参数 | 成功 data |
 |---|---|---|---|
-| GET /videos/feed | 游客 | lastPublishedAt?、lastId?，同时传或同时省略 | 固定最多5条，含播放地址和过期时间；[输入输出](video-feed-api.md) |
+| GET /videos/feed | 游客 | lastPublishedAt?、lastId?，同时传或同时省略 | 固定最多5条，含签名播放地址和过期时间；[输入输出](video-feed-api.md) |
+| GET /videos/viewer-states | 本人 | videoIds，1–5个视频ID | 点赞、收藏和关注状态；[接口说明](video-viewer-api.md) |
 | GET /videos/{videoId} | 游客 | videoId | 作品信息 |
 | GET /users/{userId}/videos | 游客 | userId、lastPublishedAt?、lastId? | 每页最多 12 个公开作品，仅卡片信息和下一页位置 |
 | GET /me/liked-videos | 本人 | lastLikedAt?、lastId?（一起传） | 每页最多 12 条；按点赞时间、视频 ID 倒序，见[我的喜欢](profile-works.md#我的喜欢) |
@@ -204,7 +205,7 @@ RustFS 直接返回的错误不是上述 JSON。播放器加载失败先区分�
 
 | 页面动作 | 调用顺序与本地行为 |
 |---|---|
-| 首次打开推荐 | GET feed 同时取得最多5条视频及播放地址；只预加载相邻少量视频，后续按响应next获取 |
+| 首次打开推荐 | GET feed 取得最多5条视频及播放地址；登录后 GET viewer-states 获取本批视频状态，按videoId合并；后续按响应next获取 |
 | 打开/排序评论 | GET comments；独立更新评论面板，保持播放器实例、src 和 currentTime |
 | 切换视频 | 暂停旧视频、取消旧面板请求；响应按 videoId 匹配，迟到响应不覆盖当前视频 |
 | 登录 | GET csrf → POST login → 更新当前用户、重取需要个人状态的页面数据 |

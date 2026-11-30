@@ -1,0 +1,21 @@
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+    <!-- 无代理构建时使用国内镜像；代理仍可通过 MAVEN_PROXY_ENABLED 启用。 -->
+    <mirrors>
+        <mirror>
+            <id>aliyun-central</id>
+            <name>Aliyun Maven Central Mirror</name>
+            <url>https://maven.aliyun.com/repository/public</url>
+            <mirrorOf>central</mirrorOf>
+        </mirror>
+    </mirrors>
+    <proxies>
+        <proxy>
+            <id>build-proxy</id>
+            <active>@PROXY_ENABLED@</active>
+            <protocol>http</protocol>
+            <host>@PROXY_HOST@</host>
+            <port>@PROXY_PORT@</port>
+            <nonProxyHosts>localhost|127.0.0.1|maven.aliyun.com|docker.m.daocloud.io</nonProxyHosts>
+        </proxy>
+    </proxies>
+</settings>

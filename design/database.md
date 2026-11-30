@@ -108,6 +108,8 @@
 
 使用 (user_id, video_id) 联合主键，既标识关系，也防止重复点赞。取消点赞删除关系，再次点赞重新插入，created_at 表示最近一次点赞时间。
 
+消费端按消息顺序计算状态和计数变化，再批量保存最终点赞关系、删除最终取消的关系。同批先取消再重新点赞时刷新 created_at。使用过 liked 字段的本地数据库，停止后端后执行 [移除 liked 的迁移脚本](../database/alter-video-like-remove-liked.sql)，先清除 liked=0 的记录，再删除字段和调整索引。操作去重记录与计数分桶保持不变。
+
 ### 5. video_favorite
 
 字段：user_id、video_id、created_at。

@@ -1,6 +1,6 @@
 # 推荐视频列表接口
 
-已确认：每次最多返回5条，播放地址和过期时间随列表返回。本页只确定这一个接口的输入输出，字段命名等细节供审阅；尚未实现。
+已实现：每次最多返回5条，播放地址和过期时间随列表返回。
 
 ## 什么时候调用
 
@@ -8,7 +8,7 @@
 
 ## 请求
 
-`GET /api/v1/videos/feed`，游客可访问，无请求体。已登录时浏览器携带 Cookie，用于返回自己的点赞、收藏和关注状态。
+`GET /api/v1/videos/feed`，游客可访问，无请求体。个人点赞、收藏和关注状态由[独立接口](video-viewer-api.md)读取。
 
 | 查询参数 | 类型 | 说明 |
 |---|---|---|
@@ -33,7 +33,7 @@ GET /api/v1/videos/feed?lastPublishedAt=2026-10-18T06%3A00%3A00.000Z&lastId=101
 
 ## 成功返回
 
-HTTP 200。下面演示最后一批只剩1条，且当前用户已登录：
+HTTP 200。下面演示最后一批只剩1条：
 
 ```json
 {
@@ -56,12 +56,7 @@ HTTP 200。下面演示最后一批只剩1条，且当前用户已登录：
         "playbackExpiresAt": "2026-10-18T06:20:00.000Z",
         "likeCount": 12,
         "favoriteCount": 3,
-        "commentCount": 8,
-        "viewer": {
-          "liked": false,
-          "favorited": true,
-          "followingAuthor": false
-        }
+        "commentCount": 8
       }
     ],
     "hasMore": false,
@@ -81,7 +76,6 @@ HTTP 200。下面演示最后一批只剩1条，且当前用户已登录：
 | durationMs | 视频时长，单位毫秒 |
 | playbackUrl、playbackExpiresAt | 播放地址及UTC过期时间，前端直接播放；地址有效期暂建议10分钟 |
 | likeCount、favoriteCount、commentCount | 三种互动数量，评论数包含回复 |
-| viewer | 当前用户的点赞、收藏、关注状态；未登录或会话过期时整个viewer为null |
 | hasMore、next | 是否还有下一批，以及下次请求需要带的两个值 |
 
 还有下一批时，hasMore=true，next示例如下；其中的值取自本次实际返回的第5条，不取额外探测的第6条：
@@ -100,12 +94,12 @@ HTTP 200。下面演示最后一批只剩1条，且当前用户已登录：
 | 情况 | 返回与页面行为 |
 |---|---|
 | 翻页参数只传一个、时间格式错误、ID不合法，或传入limit等未定义参数 | 400 / INVALID_ARGUMENT，提示参数错误 |
-| 数据库、会话查询等依赖故障 | 503 / SERVICE_UNAVAILABLE，保留当前已加载视频，显示重试入口 |
+| 数据库或存储依赖故障 | 503 / SERVICE_UNAVAILABLE 或 STORAGE_UNAVAILABLE，保留当前已加载视频，显示重试入口 |
 | 无法生成播放地址 | 503 / STORAGE_UNAVAILABLE，不把没有地址的视频当作成功结果返回 |
 | 未预期的程序错误 | 500 / INTERNAL_ERROR，保留requestId用于排查 |
 
-错误沿用统一的code、message、data:null和requestId格式。未登录不返回401，仍能刷视频；缺少会话时无需查询Redis，带会话但查询失败不能伪装成游客。
+错误沿用统一的code、message、data:null和requestId格式。公共feed不查询登录会话、不返回个人状态；游客与携带Cookie的请求返回一致，不因会话状态产生401。
 
-只返回已发布且媒体记录可用的视频；签名成功不代表存储服务一定可达。播放失败或地址到期时使用既有单视频播放地址接口刷新，本轮不展开该接口设计。整个响应使用Cache-Control: no-store，播放地址不写日志。
+只返回已发布且媒体记录可用的视频；签名成功不代表存储服务一定可达。播放失败或地址到期时重新获取列表；独立刷新接口尚未实现。整个响应使用Cache-Control: no-store，播放地址不写日志。
 
 前端只加载当前及少量相邻视频，拿到5个地址不等于同时下载5个完整视频；按视频ID去重，翻页请求避免并发重复发送。

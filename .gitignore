@@ -1,1 +1,29 @@
 .preview/
+infra/.env
+
+infra/loadtest/.env
+loadtest/results/
+loadtest/fixtures/
+backend/target/
+loadtest/__pycache__/
+.tools/
+
+# 本地工具与 IDE
+.archify/
+.claude/
+.codex/
+.idea/
+skills-lock.json
+
+# 构建产物与日志
+node_modules/
+*.log
+design/linear-demo/
+backend/src/main/resources/static/vendor/
+
+# 手工备份
+*.bak-*
+*.orig
+
+# 本地 AI 工具目录
+.agents/

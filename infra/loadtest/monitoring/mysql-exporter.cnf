@@ -1,0 +1,5 @@
+[client]
+user=exporter
+password=loadtest-metrics-only
+host=mysql
+port=3306

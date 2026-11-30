@@ -1,4 +1,0 @@
-interface:
-  display_name: "Astra 统筹与低耗执行"
-  short_description: "主模型负责方案与验收，低耗子 agent 执行编码和测试，减少重复工作"
-  default_prompt: "使用 $astra-delegate，由 Astra 统筹，把边界明确的编码与测试交给低耗子 agent，最后统一验收。"

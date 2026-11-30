@@ -1,5 +1,16 @@
 # 数据库初始化
 
+> **推荐用迁移脚本**，不要手工执行单个 SQL：
+>
+> ```bash
+> bash database/migrate.sh                    # 全新库：按序建全部表
+> bash database/migrate.sh --baseline          # 已有库：只登记版本，不执行
+> COMPOSE_FILE=infra/loadtest/compose.yaml bash database/migrate.sh
+> ```
+>
+> 迁移文件在 [migrations/](migrations/)，已应用版本记录在 `schema_version` 表。
+> `schema.sql` 只保留为最初 10 张表的参考，新增表都在迁移里。
+
 [schema.sql](schema.sql) 是第一版 8 张业务表的结构草案，尚未在 MySQL 中执行。字段、索引及应用约束见[数据库设计](../design/database.md)。
 
 ## 使用前提
