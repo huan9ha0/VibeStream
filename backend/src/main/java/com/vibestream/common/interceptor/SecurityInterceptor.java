@@ -4,6 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.vibestream.common.security.AnonymousCsrfService;
 import com.vibestream.common.security.RequestOriginVerifier;
 import com.vibestream.common.security.SessionCsrfService;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -23,6 +24,8 @@ public class SecurityInterceptor implements HandlerInterceptor {
 
     private static final String CONTEXT_COOKIE = "vibestream_csrf_context";
     private static final String CSRF_HEADER = "X-CSRF-Token";
+    private static final String ASYNC_CHECKED_HANDLER_ATTRIBUTE =
+            SecurityInterceptor.class.getName() + ".ASYNC_CHECKED_HANDLER";
 
     private final AnonymousCsrfService anonymousCsrfService;
     private final SessionCsrfService sessionCsrfService;
@@ -30,11 +33,25 @@ public class SecurityInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        if (!(handler instanceof HandlerMethod)) {
+        if (!(handler instanceof HandlerMethod handlerMethod)) {
             return true;
         }
         ensureRequestId(request);
 
+        if (request.getDispatcherType() == DispatcherType.ASYNC
+                && handlerMethod.equals(request.getAttribute(ASYNC_CHECKED_HANDLER_ATTRIBUTE))) {
+            return true;
+        }
+
+        request.removeAttribute(ASYNC_CHECKED_HANDLER_ATTRIBUTE);
+        if (!checkAccess(request)) {
+            return false;
+        }
+        request.setAttribute(ASYNC_CHECKED_HANDLER_ATTRIBUTE, handlerMethod);
+        return true;
+    }
+
+    private boolean checkAccess(HttpServletRequest request) {
         String method = request.getMethod();
         String path = getMatchedPath(request);
         if (isPublicRead(method, path)) {
@@ -55,6 +72,13 @@ public class SecurityInterceptor implements HandlerInterceptor {
                 sessionCsrfService.verify(request.getHeader(CSRF_HEADER));
                 request.setAttribute(PLAY_USER_ID, userId.toString());
             }
+            return true;
+        }
+
+        // 会话已失效时，允许退出接口继续清理登录 Cookie。
+        if ("POST".equals(method)
+                && "/api/v1/auth/logout".equals(path)
+                && !StpUtil.isLogin()) {
             return true;
         }
 
@@ -104,8 +128,16 @@ public class SecurityInterceptor implements HandlerInterceptor {
     }
 
     private void ensureRequestId(HttpServletRequest request) {
-        if (request.getAttribute("requestId") == null) {
-            request.setAttribute("requestId", UUID.randomUUID().toString());
-        }
+        Object existing = request.getAttribute("requestId");
+        String requestId = existing != null ? existing.toString() : UUID.randomUUID().toString();
+        request.setAttribute("requestId", requestId);
+        // 放进 MDC，日志格式里带出来，便于按一次请求查询全部日志。
+        org.slf4j.MDC.put("requestId", requestId);
+    }
+
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
+                                Object handler, Exception ex) {
+        org.slf4j.MDC.remove("requestId");
     }
 }

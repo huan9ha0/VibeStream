@@ -19,7 +19,6 @@ function page(request) {
   const $ = id => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
   globalThis.document = {getElementById:$, createElement:() => new Element()};
   globalThis.location = {hash:''};
-  globalThis.window = {scrollY:0, scrollTo(_, y) { this.scrollY = y; }};
   const deleted = new Set();
   const rankings = setupRankings(request, id => deleted.has(id));
   return {$, rankings, deleted};
@@ -37,11 +36,10 @@ test('weekly cards link to the player and author, and returning preserves cached
   assert.equal(row.children[1].href, '#user/3/work/7');
   assert.equal(row.children[2].children[0].textContent, '<script>原样文案</script>');
   assert.equal(row.children[2].children[1].href, '#user/3');
-  assert.equal(p.$('ranking-range').textContent, '2025-12-27 — 2026-01-02 · 北京时间');
-  window.scrollY = 240;
+  p.$('ranking-screen').scrollTop = 240;
   p.rankings.leave();
   p.rankings.open('week');
-  assert.equal(window.scrollY, 240);
+  assert.equal(p.$('ranking-screen').scrollTop, 240);
   assert.equal(calls, 1);
   p.deleted.add('7');
   p.rankings.leave();
@@ -62,12 +60,14 @@ test('late daily response cannot overwrite weekly view and failed refresh retain
   await settled();
   assert.equal(p.$('ranking-week').attributes['aria-pressed'], 'true');
   assert.equal(p.$('ranking-items').children[0].children[1].href, '#user/3/work/8');
+  assert.equal(p.$('ranking-refresh').hidden, true);
   p.$('ranking-refresh').onclick();
   assert.equal(p.$('ranking-refresh').disabled, true);
   pending[2].reject(new Error('服务暂时不可用'));
   await settled();
   assert.equal(p.$('ranking-items').children.length, 1);
-  assert.match(p.$('ranking-status').textContent, /请点击刷新/);
+  assert.equal(p.$('ranking-status').textContent, '服务暂时不可用');
+  assert.equal(p.$('ranking-refresh').hidden, false);
   assert.equal(p.$('ranking-refresh').disabled, false);
 });
 

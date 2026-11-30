@@ -7,13 +7,13 @@ spring:
   application:
     name: vibestream-backend
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: localhost:9092,localhost:19092,localhost:29092
     producer:
-      acks: all
+      acks: all # acks=all：要求所有 ISR 副本确认后才算发送成功，配合 min.insync.replicas 防丢数据
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
       properties:
-        "[enable.idempotence]": true
+        "[enable.idempotence]": true # 开启幂等生产者：防止重试导致消息重复写入
         "[max.block.ms]": 1000
         "[request.timeout.ms]": 5000
         "[delivery.timeout.ms]": 10000
@@ -22,11 +22,21 @@ spring:
     consumer:
       group-id: vibestream-video-like-writer-v1
       enable-auto-commit: false
-      auto-offset-reset: earliest
-      max-poll-records: 100
+      # 位点越界（积压超过 Kafka 保留窗口）时必须报错停止，而不是静默跳到最早消息。
+      # 全新消费组没有位点，此时需临时设为 earliest 提交一次位点。
+      auto-offset-reset: ${KAFKA_AUTO_OFFSET_RESET:none}
+      # 单次拉取条数决定“一个事务处理多少条”。固定开销（poll、事务提交、fsync）
+      # 按批摊薄，所以提高批量能显著提升消费吞吐；代价是回滚粒度变粗。
+      max-poll-records: ${LIKE_MAX_POLL_RECORDS:500}
+      # 批大小只设上限不够：默认 fetch.min.bytes=1 会“有多少拿多少”，
+      # 实际每批可能只有几十条。提高 fetch.min.bytes 让 Broker 攼够数据再返回，
+      # 才能真正把固定开销摊薄（代价是单批延迟升高）。
+      fetch-min-bytes: ${LIKE_FETCH_MIN_BYTES:1}
+      fetch-max-wait: ${LIKE_FETCH_MAX_WAIT_MS:500}ms
       properties:
         "[max.poll.interval.ms]": 300000
-        "[default.api.timeout.ms]": 10000
+        "[request.timeout.ms]": 10000
+        "[default.api.timeout.ms]": 20000
         "[spring.json.value.default.type]": com.vibestream.video.mq.VideoLikeCommand
         "[spring.json.use.type.headers]": false
         "[spring.json.trusted.packages]": com.vibestream.video.mq
@@ -59,6 +69,10 @@ spring:
       database: 0
       connect-timeout: 2s
       timeout: 2s
+logging:
+  # %X{requestId} 由拦截器写入 MDC，一行日志即可定位到具体请求。
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{requestId:-}] %logger{36} - %msg%n"
 mybatis-plus:
   configuration:
     default-statement-timeout: 10
@@ -91,6 +105,42 @@ server:
   port: 8080
 
 vibestream:
+  video:
+    like:
+      # 每用户每秒允许的点赞/取消次数（每实例独立计数，双实例实际上限翻倍）。
+      # 正常用户远低于此值；限流用于防止客户端不断换新 operationId 撑爆 Redis 绑定。
+      requests-per-second: 10
+      burst-capacity: 20
+      # 版本绑定 key 的存活时间 = 客户端重试窗口；过期后同一 operationId 视为新动作。
+      binding-ttl-seconds: 300
+      # 计数汇总：首次变脏后延迟多久才允许汇总（按视频去抖，热点视频最多每 T 秒汇总一次）。
+      aggregate-delay-seconds: 2
+      # 汇总 worker 数与每次领取条数；吞吐 ≈ workers ÷ 单次汇总耗时。
+      aggregate-workers: 4
+      aggregate-batch: 20
+      # worker 空转时最长休眠，保证事件丢失也能很快自查。
+      aggregate-max-idle-millis: 200
+      # 租约：领取后多久没完成就认为 worker 已死，由看门狗放回队列。
+      aggregate-lease-seconds: 30
+      aggregate-retry-delay-seconds: 1
+      aggregate-requeue-interval-millis: 10000
+      aggregate-requeue-batch: 500
+      # 第 2 层：DB 对账（灾备）。只修复「不在任何队列里」的脏视频，避免破坏去抖。
+      # 对账只处理「不在任何队列里」的脏视频，空闲时一次扫描约 3ms，
+      # 所以用 1 分钟而不是 10 分钟：事件丢失最多 1 分钟就被修复。
+      reconcile-interval-millis: 60000
+      reconcile-initial-delay-millis: 30000
+      reconcile-batch: 200
+      reconcile-budget-millis: 2000
+      # 背压：消费跟不上时暂停接单，避免积压越过 Kafka 保留期被静默丢弃。
+      # 判据是「排空时间 = lag ÷ 消费速率」；消费停摆时速率为 0，排空时间为无穷大。
+      backpressure:
+        enabled: true
+        sample-interval-millis: 5000
+        enter-drain-seconds: 120
+        exit-drain-seconds: 30
+        consecutive-samples: 3
+        hard-lag-limit: 2000000
   cache:
     hot-comments:
       ttl-seconds: 20
@@ -98,6 +148,7 @@ vibestream:
       empty-ttl-seconds: 5 #正常查询得到空评论列表时，缓存 5 秒，
       not-found-ttl-seconds: 5
       max-concurrent-loads: 8
-      requests-per-second: 200
+      local-cache-ttl-seconds: 5
+      local-cache-max-entries: 200
       redis-cooldown-millis: 5000
       fallback-wait-millis: 300
