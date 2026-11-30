@@ -12,6 +12,8 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "vibestream.cache.hot-comments")
 public class HotCommentCacheProperties {
 
+    private boolean enabled = true;
+
     @Min(1)
     private long ttlSeconds = 20;
 
@@ -28,7 +30,10 @@ public class HotCommentCacheProperties {
     private int maxConcurrentLoads = 8;
 
     @Min(1)
-    private int requestsPerSecond = 200;
+    private long localCacheTtlSeconds = 5;
+
+    @Min(1)
+    private int localCacheMaxEntries = 200;
 
     @Min(1)
     private long redisCooldownMillis = 5_000;

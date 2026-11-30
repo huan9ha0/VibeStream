@@ -31,11 +31,12 @@ public class CommentException extends RuntimeException {
     public HttpStatus status() { return status; }
     public String code() { return code; }
 
-    public static CommentException tooManyRequests() {
+    public static CommentException busy() {
         return new CommentException(
-                HttpStatus.TOO_MANY_REQUESTS,
-                "TOO_MANY_REQUESTS",
-                "评论请求过于频繁，请稍后重试"
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "SERVICE_UNAVAILABLE",
+                "评论加载繁忙，请稍后重试"
         );
     }
+
 }

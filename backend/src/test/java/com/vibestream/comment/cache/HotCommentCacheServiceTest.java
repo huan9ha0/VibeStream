@@ -40,7 +40,7 @@ class HotCommentCacheServiceTest {
         lock = mock(RLock.class);
         properties = new HotCommentCacheProperties();
         when(redisson.getLock(anyString())).thenReturn(lock);
-        when(lock.tryLock(300, TimeUnit.MILLISECONDS)).thenReturn(true);
+        when(lock.tryLock()).thenReturn(true);
         when(store.beginRebuild(anyLong())).thenReturn("token");
         when(store.putIfCurrent(anyLong(), anyString(), any())).thenReturn(true);
         when(loader.load(anyLong())).thenReturn(page);
@@ -54,13 +54,23 @@ class HotCommentCacheServiceTest {
         verifyNoInteractions(loader, redisson);
     }
 
+    @Test
+    void disabledCacheLoadsDirectlyWithoutRedis() {
+        properties.setEnabled(false);
+        service = new HotCommentCacheService(store, loader, redisson, properties);
+        assertSame(page, service.get(1));
+        assertSame(page, service.get(1));
+        verify(loader, times(2)).load(1);
+        verifyNoInteractions(store, redisson);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"read", "lock", "recheck", "token"})
     void redisFailureBeforeLoadFallsBackOnceAndStartsCooldown(String stage) throws Exception {
         var unavailable = new RedisConnectionFailureException("offline");
         switch (stage) {
             case "read" -> when(store.get(1)).thenThrow(unavailable);
-            case "lock" -> when(lock.tryLock(300, TimeUnit.MILLISECONDS))
+            case "lock" -> when(lock.tryLock())
                     .thenThrow(new RedisTimeoutException("offline"));
             case "recheck" -> when(store.get(1)).thenReturn(null).thenThrow(unavailable);
             case "token" -> when(store.beginRebuild(1)).thenThrow(unavailable);
@@ -156,33 +166,4 @@ class HotCommentCacheServiceTest {
         }
     }
 
-    @Test
-    void interruptedWaitPreservesInterruptAndDoesNotLoadAgain() throws Exception {
-        when(lock.tryLock(300, TimeUnit.MILLISECONDS)).thenThrow(new InterruptedException());
-        try {
-            assertThrows(CommentException.class, () -> service.get(1));
-            assertTrue(Thread.currentThread().isInterrupted());
-            verifyNoInteractions(loader);
-        } finally {
-            Thread.interrupted();
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void rateLimitRejectsBeforeRedisAndDatabaseEvenDuringCooldown(boolean redisDown) {
-        properties.setRequestsPerSecond(1);
-        service = new HotCommentCacheService(store, loader, redisson, properties);
-        if (redisDown) {
-            when(store.get(1)).thenThrow(new RedisConnectionFailureException("offline"));
-        } else {
-            when(store.get(1)).thenReturn(page);
-        }
-        assertSame(page, service.get(1));
-        var rejected = assertThrows(CommentException.class, () -> service.get(2));
-        assertEquals(429, rejected.status().value());
-        assertEquals("TOO_MANY_REQUESTS", rejected.code());
-        verify(store, never()).get(2);
-        verify(loader, never()).load(2);
-    }
 }

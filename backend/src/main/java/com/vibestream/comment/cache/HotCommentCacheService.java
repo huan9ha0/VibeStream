@@ -22,11 +22,11 @@ import java.util.function.Supplier;
 @Slf4j
 @Service
 public class HotCommentCacheService {
+    private final boolean enabled;
     private final HotCommentCacheStore store;
     private final HotCommentLoader loader;
     private final RedissonClient redisson;
     private final Semaphore loadPermits;
-    private final HotCommentRequestLimiter requestLimiter;
     private final HotCommentRedisGate redisGate;
     private final long fallbackWaitMillis;
     private final ConcurrentHashMap<Long, CompletableFuture<HotCommentCacheEntry>> fallbackLoads =
@@ -35,17 +35,17 @@ public class HotCommentCacheService {
 
     public HotCommentCacheService(HotCommentCacheStore store, HotCommentLoader loader,
                                  RedissonClient redisson, HotCommentCacheProperties properties) {
+        this.enabled = properties.isEnabled();
         this.store = store;
         this.loader = loader;
         this.redisson = redisson;
         this.loadPermits = new Semaphore(properties.getMaxConcurrentLoads());
-        this.requestLimiter = new HotCommentRequestLimiter(properties.getRequestsPerSecond());
         this.redisGate = new HotCommentRedisGate(properties.getRedisCooldownMillis());
         this.fallbackWaitMillis = properties.getFallbackWaitMillis();
     }
 
     public HotCommentCacheEntry get(long videoId) {
-        if (!requestLimiter.tryAcquire()) throw CommentException.tooManyRequests();
+        if (!enabled) return loadFromDatabase(videoId);
         var attempt = redisGate.acquire();
         if (attempt == null) return loadWithoutRedis(videoId);
         try {
@@ -63,14 +63,8 @@ public class HotCommentCacheService {
         if (cached != null) return cached;
 
         RLock lock = redisson.getLock("comments:hot:first:v1:" + videoId + ":rebuild-lock");
-        boolean acquired = redisCall(() -> {
-            try {
-                return lock.tryLock(300, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw CommentException.busy();
-            }
-        }, attempt);
+        // 不等待：抢不到重建锁立即返回，不占用线程阻塞，避免缓存失效瞬间打爆线程池。
+        boolean acquired = redisCall(() -> lock.tryLock(), attempt);
 
         if (!acquired) {
             cached = redisCall(() -> store.get(videoId), attempt);
