@@ -1,11 +1,14 @@
 .preview/
 infra/.env
 
-infra/loadtest/.env
-loadtest/results/
-loadtest/fixtures/
+# 仅本地使用的压测与部署配置
+/infra/loadtest/
+/infra/aliyun/
+/loadtest/
+/scripts/site-mode.sh
+/scripts/renormalize-videos.py
+
 backend/target/
-loadtest/__pycache__/
 .tools/
 
 # 本地工具与 IDE

@@ -102,9 +102,8 @@ backend/           Spring Boot 应用（Java 21）
   src/main/java/     按业务域分包：user / video / comment / media / notification / social
   src/main/resources/static/   前端（原生 JS，无构建步骤）
 database/          schema.sql（当前建表）和 seed.sql（可选演示数据）
-infra/             本地基础设施 compose、压测环境、云端 nginx 配置
-loadtest/          k6 脚本与压测工具
-scripts/           发版、数据修复等运维脚本
+infra/             本地中间件 Docker Compose 配置
+scripts/           前端静态文件发布脚本
 ```
 
 ## 说明
