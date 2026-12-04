@@ -1,8 +1,6 @@
--- VibeStream 第一版结构设计：8 张业务表。
--- 目标：MySQL 8.0.16+、InnoDB、默认 16 KB 页；使用前选择专用空数据库。
--- 本脚本未在数据库执行。不要在已有业务库重复执行，不包含删表或测试账号。
--- 不使用 IF NOT EXISTS 掩盖已有表结构差异。MySQL DDL 不能靠一次 ROLLBACK 撤销。
--- 应用连接也应使用 UTC；下面的会话设置仅作用于执行本脚本的连接。
+-- VibeStream 当前数据库结构：用于 MySQL 8 的全新空库，不用于升级已有数据。
+-- Docker Compose 首次初始化时会选中 MYSQL_DATABASE，无需在这里指定库名。
+
 SET NAMES utf8mb4;
 SET SESSION time_zone = '+00:00';
 
@@ -167,3 +165,107 @@ CREATE TABLE `video_play_daily` (
     KEY `idx_video_play_daily_video` (`video_id`, `play_date`),
     CONSTRAINT `ck_video_play_daily_counts` CHECK (`play_count` >= 0 AND `viewer_count` >= 0)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='视频每日播放统计，按北京时间自然日';
+
+-- 点赞计数分桶（增量语义）+ 版本状态表。
+--
+-- 分桶：每行只存「尚未汇总到 video.like_count 的净增量」，dirty 由 delta 派生。
+-- 状态表：每对 (user, video) 一行，保存已应用的最高版本；取消点赞不删除，避免版本丢失。
+CREATE TABLE IF NOT EXISTS video_like_count_bucket (
+    video_id BIGINT NOT NULL,
+    partition_id INT NOT NULL,
+    delta BIGINT NOT NULL DEFAULT 0 COMMENT '尚未汇总到 video.like_count 的净增量，可正可负',
+    dirty TINYINT AS (delta <> 0) STORED COMMENT '由 delta 派生，0 表示无需汇总',
+    PRIMARY KEY (video_id, partition_id),
+    KEY idx_dirty_video (dirty, video_id)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='点赞计数分桶，按 Kafka 分区打散写入';
+
+CREATE TABLE IF NOT EXISTS video_like_relation_version (
+    user_id BIGINT NOT NULL,
+    video_id BIGINT NOT NULL,
+    version BIGINT NOT NULL,
+    liked TINYINT NOT NULL COMMENT '该版本对应的目标状态：1 点赞、0 取消',
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (user_id, video_id),
+    KEY idx_relation_version_video (video_id)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='点赞关系已应用的最高版本；不随取消点赞删除';
+
+-- 上传任务表：包含分片上传、后台处理租约和请求链路追踪。
+-- 幂等依赖 UNIQUE (user_id, request_id)：同一用户同一请求编号只能对应一个任务。
+CREATE TABLE IF NOT EXISTS video_upload_task (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    request_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '客户端幂等编号',
+    file_name VARCHAR(255) NOT NULL,
+    expected_size BIGINT NOT NULL COMMENT '客户端声明的字节数，提交时与对象实际大小比对',
+    bucket VARCHAR(128) NOT NULL,
+    object_key VARCHAR(512) NOT NULL,
+    status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'UPLOADING'
+        COMMENT 'UPLOADING/QUEUED/PROCESSING/READY/PUBLISHED/FAILED/EXPIRED/CANCELLED',
+    upload_mode VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'SINGLE'
+        COMMENT 'SINGLE 普通上传，MULTIPART 分片上传',
+    multipart_upload_id VARCHAR(2048) CHARACTER SET ascii COLLATE ascii_bin NULL
+        COMMENT '对象存储的分片上传编号，仅服务端使用',
+    part_size_bytes INT NULL COMMENT '创建任务时确定的固定分片大小',
+    source_etag VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL
+        COMMENT '合并/上传完成后的对象 ETag，提交前必须非空',
+    caption VARCHAR(300) NULL COMMENT '投稿文案；非空表示已提交处理',
+    video_file_id BIGINT NULL,
+    cover_file_id BIGINT NULL,
+    video_id BIGINT NULL,
+    error_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    attempt_count INT NOT NULL DEFAULT 0,
+    state_version BIGINT NOT NULL DEFAULT 0 COMMENT '乐观锁：领取/发布/失败都要求版本匹配',
+    lease_until DATETIME(3) NULL COMMENT '处理租约；过期视为执行者已死亡，可被重新领取',
+    next_attempt_at DATETIME(3) NULL COMMENT '重试排队时间',
+    expires_at DATETIME(3) NULL COMMENT '上传/处理期限；发布后置空',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    trace_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL
+        COMMENT '创建任务时的 requestId，用于日志串联',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_upload_task_request (user_id, request_id),
+    KEY idx_upload_task_queued (status, next_attempt_at),
+    KEY idx_upload_task_lease (status, lease_until),
+    KEY idx_upload_task_expiry (status, expires_at),
+    CONSTRAINT ck_upload_task_status CHECK (status IN
+        ('UPLOADING','QUEUED','PROCESSING','READY','PUBLISHED','FAILED','EXPIRED','CANCELLED')),
+    CONSTRAINT ck_upload_task_mode CHECK (upload_mode IN ('SINGLE','MULTIPART')),
+    CONSTRAINT ck_upload_task_parts CHECK (
+        (upload_mode = 'SINGLE' AND multipart_upload_id IS NULL AND part_size_bytes IS NULL)
+        OR (upload_mode = 'MULTIPART' AND part_size_bytes IS NOT NULL AND part_size_bytes >= 5242880)
+    )
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='视频上传任务与后台处理队列';
+
+-- 通知两张表：通知本身和用户的已读状态。
+--
+-- notification_state：每用户一行，分配通知序号并记录已读位置（不 COUNT 通知表）。
+-- notification：以 (user_id, seq) 唯一定位；source_key 是业务防重键（含结果轮次）。
+CREATE TABLE IF NOT EXISTS notification_state (
+    user_id BIGINT NOT NULL,
+    last_seq BIGINT NOT NULL DEFAULT 0 COMMENT '已分配的最大通知序号',
+    read_seq BIGINT NOT NULL DEFAULT 0 COMMENT '已读位置；hasUnread = last_seq > read_seq',
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (user_id)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='用户通知序号与已读位置';
+
+CREATE TABLE IF NOT EXISTS notification (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    seq BIGINT NOT NULL COMMENT '用户维度递增序号',
+    type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    source_key VARCHAR(160) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL
+        COMMENT '业务防重键，包含结果轮次',
+    task_id BIGINT NULL,
+    video_id BIGINT NULL,
+    error_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_notification_user_seq (user_id, seq),
+    UNIQUE KEY uk_notification_source (user_id, source_key),
+    KEY idx_notification_user_seq (user_id, seq)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='站内通知';

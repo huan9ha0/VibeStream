@@ -1,6 +1,5 @@
 -- 本机演示数据：先把 subscribe.mp4 上传到 vibestream-media 桶根目录。
 -- 可以重复执行；复用已有记录，并修正手工插入留下的作者 ID 为 0 的记录。
-USE vibestream;
 SET NAMES utf8mb4;
 SET SESSION time_zone = '+00:00';
 

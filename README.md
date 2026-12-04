@@ -69,17 +69,28 @@ app ──▶ MySQL（业务数据 / 计数落库）
 ## 快速开始
 
 ```bash
-# 1. 准备环境变量（数据库、Redis、对象存储凭据）
-cp infra/.env.example infra/.env && vim infra/.env
+# 1. 配置数据库、Redis 和对象存储凭据
+cp infra/.env.example infra/.env
+# 编辑 infra/.env 后再运行以下命令。
 
 # 2. 启动基础设施：MySQL / Redis / Kafka / RustFS
+docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait mysql
 docker compose --env-file infra/.env -f infra/compose.yaml up -d
 
-# 3. 初始化表结构
-bash database/migrate.sh
-
-# 4. 启动后端（默认 8080）
+# 3. 启动后端（默认 8080）
+# 先在当前终端导出 MYSQL_PASSWORD、REDIS_PASSWORD、RUSTFS_ACCESS_KEY 和 RUSTFS_SECRET_KEY，
+# 值与 infra/.env 一致。
 mvn -f backend/pom.xml spring-boot:run
+```
+
+MySQL 只在空数据卷首次启动时自动执行 [`database/schema.sql`](database/schema.sql)。已有库不会被重建；这不是旧库升级脚本，也不要为了重新初始化而删除已有数据卷。
+
+**可选：导入演示视频。** 先把 `subscribe.mp4` 上传到 RustFS 的 `vibestream-media` 桶根目录，再在本地演示库中执行：
+
+```bash
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T mysql \
+  sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"' \
+  < database/seed.sql
 ```
 
 浏览器打开 <http://localhost:8080>。前端源码在 [static](backend/src/main/resources/static/)，由 Spring Boot 直接托管。
@@ -90,7 +101,7 @@ mvn -f backend/pom.xml spring-boot:run
 backend/           Spring Boot 应用（Java 21）
   src/main/java/     按业务域分包：user / video / comment / media / notification / social
   src/main/resources/static/   前端（原生 JS，无构建步骤）
-database/          建表与增量迁移脚本（migrate.sh）
+database/          schema.sql（当前建表）和 seed.sql（可选演示数据）
 infra/             本地基础设施 compose、压测环境、云端 nginx 配置
 loadtest/          k6 脚本与压测工具
 scripts/           发版、数据修复等运维脚本
