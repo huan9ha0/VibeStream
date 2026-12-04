@@ -16,7 +16,6 @@ public interface UploadMapper {
         private final String key;
         private final String name;
     }
-    record FileRow(long id,int status,boolean fresh) {}
     record Garbage(long id,String bucket,String objectKey) {}
 
     @Insert("""
@@ -56,11 +55,6 @@ public interface UploadMapper {
     int readyAvatar(@Param("id")long id,@Param("contentType")String contentType,
                     @Param("size")long size,@Param("width")int width,@Param("height")int height);
 
-    @Select("""
-        SELECT id,status,(expires_at>UTC_TIMESTAMP(3)) IS TRUE AS fresh FROM media_file
-        WHERE id=#{id} AND owner_id=#{owner} AND purpose=1 FOR UPDATE
-        """)
-    FileRow lockForPublish(@Param("id")long id,@Param("owner")long owner);
     @Update("UPDATE media_file SET status=2,expires_at=NULL WHERE id=#{id} AND status=1 AND expires_at>UTC_TIMESTAMP(3)")
     int associate(long id);
 

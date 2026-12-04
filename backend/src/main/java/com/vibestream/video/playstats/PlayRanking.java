@@ -81,7 +81,7 @@ public class PlayRanking {
         for (int i = 0; i < ids.size(); i++) {
             var card = visible.get(ids.get(i));
             if (card == null) continue;
-            String cover = card.objectKey() == null ? "/images/default-cover.png"
+            String cover = card.bucket() == null || card.objectKey() == null ? null
                     : media.createReadUrl(card.bucket(), card.objectKey()).url();
             items.add(new Item(items.size() + 1, Long.toString(card.id()), card.caption(),
                     new Author(Long.toString(card.authorId()), card.nickname()), cover,

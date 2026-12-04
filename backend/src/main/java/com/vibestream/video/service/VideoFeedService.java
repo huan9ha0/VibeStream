@@ -70,14 +70,12 @@ public class VideoFeedService {
 
         String avatarUrl = imageUrl(
                 row.getAvatarBucket(),
-                row.getAvatarObjectKey(),
-                "/images/default-avatar.png"
+                row.getAvatarObjectKey()
         );
 
         String coverUrl = imageUrl(
                 row.getCoverBucket(),
-                row.getCoverObjectKey(),
-                "/images/default-cover.png"
+                row.getCoverObjectKey()
         );
 
         var author = new VideoFeedResponse.Author(
@@ -101,13 +99,10 @@ public class VideoFeedService {
         );
     }
 
-    private String imageUrl(
-            String bucket,
-            String objectKey,
-            String defaultUrl) {
+    private String imageUrl(String bucket, String objectKey) {
 
         if (bucket == null || objectKey == null) {
-            return defaultUrl;
+            return null;
         }
 
         return mediaUrlService.createReadUrl(bucket, objectKey).url();

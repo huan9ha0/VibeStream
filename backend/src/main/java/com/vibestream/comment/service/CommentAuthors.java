@@ -11,7 +11,7 @@ public class CommentAuthors {
     private final MediaUrlService media;
 
     public CommentPage.Author view(long id, String nickname, String bucket, String objectKey) {
-        String url = bucket == null || objectKey == null ? "/images/default-avatar.png"
+        String url = bucket == null || objectKey == null ? null
                 : media.createReadUrl(bucket, objectKey).url();
         return new CommentPage.Author(Long.toString(id), nickname, url);
     }

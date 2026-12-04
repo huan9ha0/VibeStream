@@ -6,8 +6,6 @@ import com.vibestream.media.dto.CreateUploadTaskRequest;
 import com.vibestream.media.dto.SubmitUploadTaskRequest;
 import com.vibestream.media.dto.CreateUploadTaskResponse;
 import com.vibestream.media.service.VideoUploadTaskService;
-import com.vibestream.media.service.UploadTaskEventService;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +19,6 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class VideoUploadTaskController {
     private final VideoUploadTaskService tasks;
-    private final UploadTaskEventService events;
 
     @PostMapping(value = "/api/v1/media/upload-tasks", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<CreateUploadTaskResponse>> create(
@@ -39,14 +36,6 @@ public class VideoUploadTaskController {
         long userId = StpUtil.getLoginIdAsLong();
         tasks.submit(userId, taskId, body.caption());
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
-    }
-
-    @GetMapping(value = "/api/v1/media/upload-tasks/{taskId}/events",
-            produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public ResponseEntity<SseEmitter> events(@PathVariable long taskId) {
-        var emitter = events.subscribe(StpUtil.getLoginIdAsLong(), taskId);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .header("X-Accel-Buffering", "no").body(emitter);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -59,6 +59,7 @@ class PlayRankingTest {
         assertEquals(List.of("9", "7"), board.items().stream().map(PlayRanking.Item::id).toList());
         assertEquals(List.of(1, 2), board.items().stream().map(PlayRanking.Item::rank).toList());
         assertEquals(List.of(100L, 50L), board.items().stream().map(PlayRanking.Item::pv).toList());
+        assertTrue(board.items().stream().allMatch(item -> item.coverUrl() == null));
         assertSame(board, ranking.board("day"));
         verify(cards, times(1)).rankedCards(anyList());
         verifyNoInteractions(media);

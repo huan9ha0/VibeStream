@@ -32,7 +32,7 @@
 
 app ──▶ MySQL（业务数据 / 计数落库）
     ──▶ Redis（点赞状态、热点缓存、榜单、UV）
-    ──▶ Kafka（点赞事件、通知事件）
+    ──▶ Kafka（点赞事件）
     ──▶ RustFS（视频文件，预签名 URL 读写）
 ```
 
@@ -49,8 +49,8 @@ app ──▶ MySQL（业务数据 / 计数落库）
 **3. 上传：服务端不做数据中转**
 浏览器拿预签名 URL 直传对象存储，服务端只负责签名、规格校验（H.264/AAC/≤8 Mbps/≤60 s）和任务编排。任务用 DB 租约（60 s 租约 / 20 s 续约）保证 worker 崩溃后 2 秒内被重新领取。
 
-**4. 播放统计：三次往返压成一次**
-播放上报在一个 Lua 脚本里合并 PV 自增、HyperLogLog UV 估算与 ZSET 榜单累加，再异步回写 MySQL，把 Redis 往返从 3 次降到 1 次。
+**4. 播放统计：合并 PV、UV，榜单单独更新**
+播放上报用一个 Lua 脚本累加 PV、估算 HyperLogLog UV，并标记待回写数据，再异步同步到 MySQL。日榜独立累加，周榜从最近 7 天的日榜重建。
 
 **5. 通知：SSE 的背压与重连**
 事件在事务提交后推送（`@TransactionalEventListener`），每条连接一个虚拟线程 + 32 长度有界队列，队列满即断开重连；重连按 seq 从上次位置恢复红点，15 秒心跳注释帧防中间代理断连。
@@ -91,6 +91,8 @@ docker compose --env-file infra/.env -f infra/compose.yaml up -d
 ```
 
 改前端后只需重建 `frontend`，不用重打后端 JAR。前端单测：`node --test frontend/tests/*.test.mjs`。
+
+后端常规测试：`mvn -f backend/pom.xml verify`，不需要运行中间件。要验证已初始化的本地 MySQL 表结构，导出 `MYSQL_PASSWORD` 后执行 `mvn -f backend/pom.xml -Dtest=DatabaseSchemaIT test`；这项检查只读，默认不在镜像构建时运行。
 
 Kafka 保留三个节点，只有三个 Kafka 数据卷都为空时才会初始化。如果已有数据卷不齐，先恢复缺失的卷。MySQL 只在空数据卷首次启动时自动执行 [`database/schema.sql`](database/schema.sql)。不要为了重新初始化而删除已有的数据卷。
 

@@ -116,7 +116,11 @@ let backdropToken = 0;
 const backdropReady = new Set();
 function setBackdrop(coverUrl) {
   const el = $('stage-bg'), token = ++backdropToken;
-  if (!coverUrl) return;
+  if (!coverUrl) {
+    el.classList.remove('on');
+    el.style.backgroundImage = '';
+    return;
+  }
   const apply = () => {
     if (token !== backdropToken) return;
     el.style.backgroundImage = 'url("' + coverUrl + '")';
@@ -135,7 +139,7 @@ function showVideo(v, resume = null) {
   $('author').hidden = false; $('author').href = '#user/' + v.author.id;
   const badge = document.createElement('span'); badge.className = 'avatar';
   badge.textContent = Array.from(v.author.nickname)[0] || '·';
-  if (v.author.avatarUrl && v.author.avatarUrl !== '/images/default-avatar.png') {
+  if (v.author.avatarUrl) {
     const image = new Image(); image.alt = ''; image.className = 'avatar';
     image.onload = () => badge.replaceChildren(image); image.src = v.author.avatarUrl;
   }
@@ -581,7 +585,7 @@ function commentNode(c, rootId = null) {
   const avatar = document.createElement('a'); avatar.className = 'avatar';
   avatar.href = '#user/' + c.author.id; avatar.setAttribute('aria-label','查看' + c.author.nickname + '的主页');
   avatar.textContent = Array.from(c.author.nickname)[0] || '·';
-  if (c.author.avatarUrl && c.author.avatarUrl !== '/images/default-avatar.png') {
+  if (c.author.avatarUrl) {
     const img = new Image(); img.alt = ''; img.className = 'avatar';
     img.onload = () => avatar.replaceChildren(img); img.src = c.author.avatarUrl;
   }

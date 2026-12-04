@@ -7,7 +7,7 @@ COPY docker/ /build/docker/
 COPY pom.xml .
 COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 \
-    sh docker/maven-build.sh verify -Dtest='!VibeStreamApplicationTests'
+    sh docker/maven-build.sh verify
 
 FROM eclipse-temurin:21-jre-jammy
 ARG INSTALL_FFMPEG=true
