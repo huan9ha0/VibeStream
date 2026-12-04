@@ -68,20 +68,23 @@ app ──▶ MySQL（业务数据 / 计数落库）
 
 ## 快速开始
 
+需要 Docker Compose 2.23.1 或以上（Kafka 配置内嵌在 Compose 中）。
+
 ```bash
 # 1. 配置数据库、Redis 和对象存储凭据
 cp infra/.env.example infra/.env
 # 编辑 infra/.env 后再运行以下命令。
 
 # 2. 启动基础设施：MySQL / Redis / Kafka / RustFS
-docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait mysql
-docker compose --env-file infra/.env -f infra/compose.yaml up -d
+docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait
 
 # 3. 启动后端（默认 8080）
 # 先在当前终端导出 MYSQL_PASSWORD、REDIS_PASSWORD、RUSTFS_ACCESS_KEY 和 RUSTFS_SECRET_KEY，
 # 值与 infra/.env 一致。
 mvn -f backend/pom.xml spring-boot:run
 ```
+
+Kafka 保留三个节点，只有三个 Kafka 数据卷都为空时才会初始化。如果已有数据卷不齐，先恢复缺失的卷，不要删除其余卷。需要浏览器跨域访问 RustFS 时，可在 `infra/.env` 里按模板设置 `RUSTFS_CORS_ALLOWED_ORIGINS`。
 
 MySQL 只在空数据卷首次启动时自动执行 [`database/schema.sql`](database/schema.sql)。已有库不会被重建；这不是旧库升级脚本，也不要为了重新初始化而删除已有数据卷。
 
