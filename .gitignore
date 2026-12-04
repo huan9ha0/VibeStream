@@ -6,6 +6,7 @@ infra/.env
 /infra/aliyun/
 /loadtest/
 /scripts/site-mode.sh
+/scripts/publish-frontend.sh
 /scripts/renormalize-videos.py
 
 backend/target/

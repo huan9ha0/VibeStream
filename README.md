@@ -109,7 +109,6 @@ frontend/          原生 HTML/CSS/JS、Nginx 与前端单测
 backend/           Spring Boot API（Java 21）
 database/          schema.sql（当前建表）和 seed.sql（可选演示数据）
 infra/             本地 Compose 和环境变量模板
-scripts/           前端静态文件发布脚本
 ```
 
 ## 说明
