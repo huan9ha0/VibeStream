@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 HOST=${WEB_HOST:?请先设置 WEB_HOST，例如 WEB_HOST=user@your-server}
 DIR=${WEB_DIR:-/var/www/site}
 BASE=${WEB_BASE:-https://media.example.com}
-SRC=backend/src/main/resources/static
+SRC=frontend/public
 
 # 版本号 = 全部静态资源内容的哈希前 8 位：内容变了版本才变，避免无意义刷新。
 STAMP=$(find "$SRC" -maxdepth 1 -type f -printf '%f\0' | sort -z | xargs -0 -I{} sh -c 'cat "'"$SRC"'/{}"' | md5sum | cut -c1-8)

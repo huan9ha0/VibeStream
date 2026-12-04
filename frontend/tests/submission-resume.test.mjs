@@ -4,9 +4,9 @@ import {webcrypto} from 'node:crypto';
 import {File} from 'node:buffer';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {setupSubmission} from '../../main/resources/static/submission.js';
+import {setupSubmission} from '../public/submission.js';
 
-const workerSource = readFileSync(new URL('../../main/resources/static/file-hash-worker.js', import.meta.url), 'utf8');
+const workerSource = readFileSync(new URL('../public/file-hash-worker.js', import.meta.url), 'utf8');
 class Worker {
   constructor() {
     const self = {postMessage:data => { if (!this.closed) this.onmessage?.({data}); }};
@@ -68,6 +68,7 @@ test('refresh resumes only missing parts and preserves an unconfirmed submission
     upload={};
     open(method,url) { assert.equal(method,'PUT'); this.number=Number(url.split('/').at(-1)); }
     setRequestHeader() {}
+    abort() { this.onabort?.(); this.onloadend?.(); }
     getResponseHeader() { return 'tag'+this.number; }
     async send(blob) {
       sent.push(this.number);
@@ -75,6 +76,7 @@ test('refresh resumes only missing parts and preserves an unconfirmed submission
       if (this.number===2 && failPart) this.status=503;
       else { this.status=200; parts.set(this.number,{etag:'tag'+this.number,sizeBytes:blob.size}); }
       this.onload();
+      this.onloadend?.();
     }
   };
   const options={
@@ -98,7 +100,9 @@ test('refresh resumes only missing parts and preserves an unconfirmed submission
   let current=page(options);
   current.$('post-caption').value='文案';
   await current.choose(file);
-  await current.send();
+  // Current UI starts upload on selection. Wait for that initial failure
+  // instead of clicking Submit, which also attempts an immediate retry.
+  await until(() => current.$('post-status').textContent.includes('可重试'));
   assert.deepEqual(sent,[1,2,3]);
   const first=JSON.parse(values.get('vibestream:submission:v1:7'));
   assert.equal(first.sha256,Buffer.from(await webcrypto.subtle.digest('SHA-256',await file.arrayBuffer())).toString('hex'));
@@ -117,17 +121,17 @@ test('refresh resumes only missing parts and preserves an unconfirmed submission
   await current.choose(new File(['xxxxxxxxxxxx'],'same.mp4'),false);
   assert.equal(current.$('post-send').disabled,true);
   assert.equal(requests.length,1);
-  await current.choose(file);
   failPart=false;
+  await current.choose(file);
   await current.send();
   assert.deepEqual(sent,[1,2,3,2]);
   assert.equal(requests[0].requestId,requests[1].requestId);
   const pending=JSON.parse(values.get('vibestream:submission:v1:7'));
   assert.equal(pending.uploaded,true);
-  assert.equal(pending.submittedCaption,'文案');
+  assert.equal(pending.caption,'文案');
 
   current=page(options);
-  assert.equal(current.$('post-caption').disabled,true);
+  assert.equal(current.$('post-caption').value,'文案');
   await current.choose(file);
   failSubmit=false;
   await current.send();
@@ -142,7 +146,8 @@ test('storage unavailability still permits submission', async () => {
   globalThis.sessionStorage={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');},removeItem(){throw Error('blocked');}};
   globalThis.XMLHttpRequest=class {
     upload={}; open(){} setRequestHeader(){} getResponseHeader(){return 'etag';}
-    send(){this.status=200;this.onload();}
+    abort(){this.onabort?.();this.onloadend?.();}
+    send(){this.status=200;this.onload();this.onloadend?.();}
   };
   let accepted=0;
   const current=page({ownerId:()=> '7',login(){},authError(){},token:async()=>'csrf',

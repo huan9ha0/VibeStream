@@ -68,25 +68,31 @@ app ──▶ MySQL（业务数据 / 计数落库）
 
 ## 快速开始
 
-需要 Docker Compose 2.23.1 或以上（Kafka 配置内嵌在 Compose 中）。
+需要 Docker Compose 2.23.1 或以上。前端是 Nginx 服务，后端是独立的 Spring Boot API，不需要 npm。
 
 ```bash
-# 1. 配置数据库、Redis 和对象存储凭据
-cp infra/.env.example infra/.env
-# 编辑 infra/.env 后再运行以下命令。
-
-# 2. 启动基础设施：MySQL / Redis / Kafka / RustFS
-docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait
-
-# 3. 启动后端（默认 8080）
-# 先在当前终端导出 MYSQL_PASSWORD、REDIS_PASSWORD、RUSTFS_ACCESS_KEY 和 RUSTFS_SECRET_KEY，
-# 值与 infra/.env 一致。
-mvn -f backend/pom.xml spring-boot:run
+cp infra/.env.example infra/.env   # 编辑后填入自己的本地凭据
+docker compose --env-file infra/.env -f infra/compose.yaml --profile app up -d --build --wait
 ```
 
-Kafka 保留三个节点，只有三个 Kafka 数据卷都为空时才会初始化。如果已有数据卷不齐，先恢复缺失的卷，不要删除其余卷。需要浏览器跨域访问 RustFS 时，可在 `infra/.env` 里按模板设置 `RUSTFS_CORS_ALLOWED_ORIGINS`。
+浏览器打开 <http://localhost:8080>。前端服务直接提供页面和静态文件；`/api/`（包括 SSE）转发给后端，`/vibestream-media/` 转发给 RustFS。请从这个地址进入页面，保持登录、直传和播放同源。仅调试 API 时可直连 <http://localhost:8081/actuator/health>。
 
-MySQL 只在空数据卷首次启动时自动执行 [`database/schema.sql`](database/schema.sql)。已有库不会被重建；这不是旧库升级脚本，也不要为了重新初始化而删除已有数据卷。
+也可以分别启动和重建：
+
+```bash
+# 只启动前端。后端停着时页面依然能加载，API 暂不可用。
+docker compose --env-file infra/.env -f infra/compose.yaml up -d --build frontend
+
+# 只启动后端及所需中间件，不启动前端。
+docker compose --env-file infra/.env -f infra/compose.yaml up -d --build backend
+
+# 仅启动中间件（不启用 app profile）
+docker compose --env-file infra/.env -f infra/compose.yaml up -d
+```
+
+改前端后只需重建 `frontend`，不用重打后端 JAR。前端单测：`node --test frontend/tests/*.test.mjs`。
+
+Kafka 保留三个节点，只有三个 Kafka 数据卷都为空时才会初始化。如果已有数据卷不齐，先恢复缺失的卷。MySQL 只在空数据卷首次启动时自动执行 [`database/schema.sql`](database/schema.sql)。不要为了重新初始化而删除已有的数据卷。
 
 **可选：导入演示视频。** 先把 `subscribe.mp4` 上传到 RustFS 的 `vibestream-media` 桶根目录，再在本地演示库中执行：
 
@@ -96,16 +102,13 @@ docker compose --env-file infra/.env -f infra/compose.yaml exec -T mysql \
   < database/seed.sql
 ```
 
-浏览器打开 <http://localhost:8080>。前端源码在 [static](backend/src/main/resources/static/)，由 Spring Boot 直接托管。
-
 ## 目录结构
 
 ```
-backend/           Spring Boot 应用（Java 21）
-  src/main/java/     按业务域分包：user / video / comment / media / notification / social
-  src/main/resources/static/   前端（原生 JS，无构建步骤）
+frontend/          原生 HTML/CSS/JS、Nginx 与前端单测
+backend/           Spring Boot API（Java 21）
 database/          schema.sql（当前建表）和 seed.sql（可选演示数据）
-infra/             本地中间件 Docker Compose 配置
+infra/             本地 Compose 和环境变量模板
 scripts/           前端静态文件发布脚本
 ```
 

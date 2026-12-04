@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setupPlayReporting} from '../../main/resources/static/play-reporting.js';
+import {setupPlayReporting} from '../public/play-reporting.js';
 
 function page({request, token} = {}) {
   const player = Object.assign(new EventTarget(), {

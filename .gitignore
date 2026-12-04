@@ -23,6 +23,7 @@ node_modules/
 *.log
 design/linear-demo/
 backend/src/main/resources/static/vendor/
+frontend/public/vendor/
 
 # 手工备份
 *.bak-*

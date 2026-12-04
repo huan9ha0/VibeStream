@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {setupRankings} from '../../main/resources/static/ranking.js';
+import {setupRankings} from '../public/ranking.js';
 
 class Element {
   children = [];
@@ -88,7 +88,7 @@ test('ranking video navigation uses the existing playback route and returns to t
     }
   });
   p.$('panel').hidden = true;
-  const source = readFileSync(new URL('../../main/resources/static/watch.js', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../public/watch.js', import.meta.url), 'utf8');
   vm.runInContext(source.slice(source.indexOf('async function route(event)'), source.indexOf("$('nav-feed').onclick")), context);
   await context.route({oldURL:'http://localhost/index.html#ranking/week'});
   assert.equal(state.state.fromRanking, '#ranking/week');

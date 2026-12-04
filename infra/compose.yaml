@@ -177,6 +177,82 @@ services:
       - source: kafka-3
         target: /tmp/vibe-kafka-node.properties
 
+  # The optional app profile keeps the original infra-only start available.
+  kafka-topics:
+    profiles: [app]
+    image: apache/kafka:4.1.2
+    depends_on:
+      kafka:
+        condition: service_started
+      kafka-2:
+        condition: service_started
+      kafka-3:
+        condition: service_started
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        printf 'request.timeout.ms=3000\ndefault.api.timeout.ms=5000\n' > /tmp/vibe-topic-client.properties
+        create_topic() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092,kafka-2:29092,kafka-3:29092 \
+            --command-config /tmp/vibe-topic-client.properties --create --if-not-exists \
+            --topic "$$1" --partitions 8 --replication-factor 1 --config min.insync.replicas=1
+        }
+        for topic in vibestream-video-like-commands-v1 vibestream-video-like-commands-v1.DLT; do
+          tries=0
+          until create_topic "$$topic"; do
+            tries=$$((tries + 1))
+            [ "$$tries" -lt 20 ] || exit 1
+            sleep 2
+          done
+        done
+
+  backend:
+    profiles: [app]
+    build: ../backend
+    restart: "on-failure:5"
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/vibestream?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=3000&socketTimeout=10000"
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092,kafka-2:29092,kafka-3:29092
+      # Keep the backend default for existing environments unless opted in.
+      KAFKA_AUTO_OFFSET_RESET: ${KAFKA_AUTO_OFFSET_RESET:-none}
+      STORAGE_ENDPOINT: http://rustfs:9000
+      STORAGE_PUBLIC_ENDPOINT: ${VIBESTREAM_PUBLIC_ORIGIN:-http://localhost:8080}
+      STORAGE_ENSURE_BUCKET: "true"
+      STORAGE_FFMPEG: /usr/bin/ffmpeg
+      STORAGE_FFPROBE: /usr/bin/ffprobe
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      APP_SECURITY_ALLOWED_ORIGINS: ${VIBESTREAM_PUBLIC_ORIGIN:-http://localhost:8080}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rustfs:
+        condition: service_started
+      kafka-topics:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/actuator/health]
+      start_period: 30s
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  frontend:
+    profiles: [app]
+    build: ../frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+
 configs:
   kafka-common:
     content: |
