@@ -24,17 +24,17 @@
 
 ## 架构
 
+```mermaid
+graph LR
+    Browser["浏览器"] --> Nginx["Nginx<br/>静态页面与反向代理"]
+    Nginx --> App["Spring Boot<br/>应用服务"]
+    Nginx --> RustFS["RustFS<br/>视频对象存储"]
+    App --> MySQL["MySQL<br/>业务数据"]
+    App --> Redis["Redis<br/>状态与缓存"]
+    App --> Kafka["Kafka<br/>点赞事件"]
 ```
-浏览器
- ├─ GET /                  → Nginx 静态页面
- ├─ /api/*                 → Nginx ─→ app-1 / app-2（Spring Boot）
- └─ /<bucket>/<key>        → Nginx ─→ RustFS（S3 兼容对象存储）
 
-app ──▶ MySQL（业务数据 / 计数落库）
-    ──▶ Redis（点赞状态、热点缓存、榜单、UV）
-    ──▶ Kafka（点赞事件）
-    ──▶ RustFS（视频文件，预签名 URL 读写）
-```
+视频经 Nginx 直传 RustFS，不经过应用服务中转；Spring Boot 负责签发预签名 URL。
 
 前端、接口、视频三者同源，因此不需要 CORS 预检，Cookie 与 CSRF 校验也更简单。
 
