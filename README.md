@@ -94,7 +94,7 @@ docker compose --env-file infra/.env -f infra/compose.yaml up -d
 
 后端常规测试：`mvn -f backend/pom.xml verify`，不需要运行中间件。要验证已初始化的本地 MySQL 表结构，导出 `MYSQL_PASSWORD` 后执行 `mvn -f backend/pom.xml -Dtest=DatabaseSchemaIT test`；这项检查只读，默认不在镜像构建时运行。
 
-Kafka 保留三个节点，只有三个 Kafka 数据卷都为空时才会初始化。如果已有数据卷不齐，先恢复缺失的卷。MySQL 只在空数据卷首次启动时自动执行 [`database/schema.sql`](database/schema.sql)。不要为了重新初始化而删除已有的数据卷。
+首次启动会自动初始化 MySQL 和 Kafka；后续重启会保留已有数据。
 
 ## 目录结构
 
@@ -104,6 +104,11 @@ backend/           Spring Boot API（Java 21）
 database/          schema.sql（当前建表）和 seed.sql（可选演示数据）
 infra/             本地 Compose 和环境变量模板
 ```
+
+## 维护说明
+
+- **MySQL：**只有数据卷为空时，才会自动执行 [`database/schema.sql`](database/schema.sql) 建表。修改脚本后重启，不会改动已有数据库。
+- **Kafka：**三个节点的数据卷都为空时才会初始化。如果已有集群缺了数据卷，请先恢复缺失的卷再启动，不要删除剩余的卷来重新初始化。
 
 ## License
 
