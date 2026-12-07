@@ -25,8 +25,6 @@ graph LR
 
 视频经 Nginx 直传 RustFS，不经过应用服务中转；Spring Boot 负责签发预签名 URL。
 
-前端、接口、视频三者同源，因此不需要 CORS 预检，Cookie 与 CSRF 校验也更简单。
-
 ## 核心设计
 
 **1. 点赞：异步写入，按版本防重和防乱序**  
