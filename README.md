@@ -112,7 +112,7 @@ docker compose --env-file infra/.env -f infra/compose.yaml up -d
 
 改前端后只需重建 `frontend`，不用重打后端 JAR。前端单测：`node --test frontend/tests/*.test.mjs`。
 
-后端常规测试：`mvn -f backend/pom.xml verify`，不需要运行中间件。要验证已初始化的本地 MySQL 表结构，导出 `MYSQL_PASSWORD` 后执行 `mvn -f backend/pom.xml -Dtest=DatabaseSchemaIT test`；这项检查只读，默认不在镜像构建时运行。
+后端常规测试：`mvn -f backend/pom.xml verify`，不需要运行中间件。
 
 后端就绪检查：<http://localhost:8081/actuator/health>。
 
