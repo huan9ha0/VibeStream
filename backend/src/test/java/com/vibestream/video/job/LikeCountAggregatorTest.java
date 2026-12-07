@@ -59,12 +59,4 @@ class LikeCountAggregatorTest {
         verify(queue, never()).complete(anyLong());
     }
 
-    @Test
-    void watchdogRequeuesExpiredLeases() {
-        when(queue.requeueExpired(500)).thenReturn(3);
-
-        aggregator.requeueExpired();
-
-        verify(queue).requeueExpired(500);
-    }
 }

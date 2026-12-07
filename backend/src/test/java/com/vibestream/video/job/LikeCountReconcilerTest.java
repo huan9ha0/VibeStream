@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 /** 对账只修复「不在任何队列里」的脏视频，绝不碰正在等去抖的正常任务。 */
@@ -58,6 +57,7 @@ class LikeCountReconcilerTest {
 
         verify(bucketMapper, times(2)).selectDirtyVideoIds(0L);
         verify(metrics, times(2)).addRepaired(0);
+        verifyNoInteractions(countService);
     }
 
     @Test
@@ -73,13 +73,4 @@ class LikeCountReconcilerTest {
         verify(metrics).addRepaired(1);
     }
 
-    @Test
-    void doesNothingWhenNoDirtyVideo() {
-        when(bucketMapper.selectDirtyVideoIds(0L)).thenReturn(List.of());
-
-        reconciler.reconcile();
-
-        verifyNoInteractions(countService);
-        verify(metrics).addRepaired(0);
-    }
 }

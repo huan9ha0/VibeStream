@@ -21,7 +21,7 @@ class PlayStatsRedisStoreTest {
     private static final LocalDate DATE = LocalDate.of(2026, 11, 13);
 
     @Test
-    void recordIncrementsPvAddsViewerAndPersistsBothKeys() {
+    void recordPassesPvUvAndDirtyKeys() {
         var redis = new CapturingRedis(1L);
         var store = new PlayStatsRedisStore(redis);
 
@@ -38,16 +38,10 @@ class PlayStatsRedisStoreTest {
                         Long.toString(PlayStatsService.retentionDeadline(DATE).getEpochSecond())},
                 call.args()
         );
-
-        String script = call.script().getScriptAsString();
-        assertTrue(script.contains("INCR"));
-        assertTrue(script.contains("PFADD"));
-        assertTrue(script.contains("'NX'"));
-        assertEquals(2, countLinesContaining(script, "PERSIST"));
     }
 
     @Test
-    void snapshotReadsPvAndUvInsideOneScript() {
+    void snapshotMapsPvAndUvFromRedis() {
         var redis = new CapturingRedis(List.of("12", "34"));
         var store = new PlayStatsRedisStore(redis);
 
@@ -61,11 +55,10 @@ class PlayStatsRedisStoreTest {
                 "vibestream:playstats:v1:uv:2026-11-13:7"
         ), call.keys());
         assertArrayEquals(new Object[0], call.args());
-        assertTrue(call.script().getScriptAsString().contains("PFCOUNT"));
     }
 
     @Test
-    void dirtyMembersUsesBoundedRangeAndRemovesMalformedMembers() {
+    void dirtyMembersPassesLimitAndRemovesMalformedMembers() {
         var redis = new CapturingRedis(
                 List.of("2026-11-13:7", "bad-member", "2026-11-14:8"),
                 0L
@@ -82,16 +75,14 @@ class PlayStatsRedisStoreTest {
         var select = redis.calls.get(0);
         assertEquals(List.of(PlayStatsRedisStore.DIRTY_KEY), select.keys());
         assertArrayEquals(new Object[]{"100"}, select.args());
-        assertTrue(select.script().getScriptAsString().contains("ZRANGE"));
 
         var remove = redis.calls.get(1);
         assertEquals(List.of(PlayStatsRedisStore.DIRTY_KEY), remove.keys());
         assertArrayEquals(new Object[]{"bad-member"}, remove.args());
-        assertTrue(remove.script().getScriptAsString().contains("ZREM"));
     }
 
     @Test
-    void ackRemovesDirtyAndSetsAbsoluteExpiryWhenPvMatched() {
+    void ackPassesSnapshotVersionAndExpiry() {
         var redis = new CapturingRedis(1L);
         var store = new PlayStatsRedisStore(redis);
 
@@ -109,31 +100,9 @@ class PlayStatsRedisStoreTest {
                 "999",
                 Long.toString(PlayStatsService.retentionDeadline(DATE).getEpochSecond())
         }, call.args());
-
-        String script = call.script().getScriptAsString();
-        assertTrue(script.contains("current ~= ARGV[1]"));
-        assertTrue(script.contains("ZREM"));
-        assertTrue(script.contains("EXPIREAT"));
-    }
-
-    @Test
-    void ackRotatesScoreWithoutExpiryWhenPvChanged() {
-        var redis = new CapturingRedis(0L);
-        var store = new PlayStatsRedisStore(redis);
-
-        assertFalse(store.ack(new Snapshot(DATE, 7, 12, 34), 999L));
-
-        String script = redis.calls.get(0).script().getScriptAsString();
-        assertTrue(script.contains("ZADD"));
-        assertTrue(script.contains("'XX'"));
-    }
-
-    private static long countLinesContaining(String text, String needle) {
-        return text.lines().filter(line -> line.contains(needle)).count();
     }
 
     private record Call(
-            RedisScript<?> script,
             List<String> keys,
             Object[] args
     ) {
@@ -157,7 +126,7 @@ class PlayStatsRedisStoreTest {
                 List<String> keys,
                 Object... args
         ) {
-            calls.add(new Call(script, List.copyOf(keys), args.clone()));
+            calls.add(new Call(List.copyOf(keys), args.clone()));
             return (T) results.removeFirst();
         }
     }

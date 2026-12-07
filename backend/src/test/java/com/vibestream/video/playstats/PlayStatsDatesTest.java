@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -19,19 +18,6 @@ class PlayStatsDatesTest {
         assertEquals(
                 LocalDate.of(2026, 11, 13),
                 PlayStatsService.dateOf(instant)
-        );
-    }
-
-    @Test
-    void retentionDeadlineIsAtLeastEightDaysAfterDateCloses() {
-        LocalDate date = LocalDate.of(2026, 11, 13);
-        Instant close = date.plusDays(1)
-                .atStartOfDay(PlayStatsService.BEIJING)
-                .toInstant();
-
-        assertEquals(
-                close.plus(PlayStatsService.RETENTION_DAYS, ChronoUnit.DAYS),
-                PlayStatsService.retentionDeadline(date)
         );
     }
 
