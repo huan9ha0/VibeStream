@@ -96,14 +96,6 @@ docker compose --env-file infra/.env -f infra/compose.yaml up -d
 
 Kafka 保留三个节点，只有三个 Kafka 数据卷都为空时才会初始化。如果已有数据卷不齐，先恢复缺失的卷。MySQL 只在空数据卷首次启动时自动执行 [`database/schema.sql`](database/schema.sql)。不要为了重新初始化而删除已有的数据卷。
 
-**可选：导入演示视频。** 先把 `subscribe.mp4` 上传到 RustFS 的 `vibestream-media` 桶根目录，再在本地演示库中执行：
-
-```bash
-docker compose --env-file infra/.env -f infra/compose.yaml exec -T mysql \
-  sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"' \
-  < database/seed.sql
-```
-
 ## 目录结构
 
 ```
