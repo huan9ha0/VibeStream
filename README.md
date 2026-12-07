@@ -68,16 +68,36 @@ Redis Lua 原子累加播放次数（PV）、记录用于估算独立观众数�
 
 ## 快速开始
 
-需要 Docker Compose 2.23.1 或以上。前端是 Nginx 服务，后端是独立的 Spring Boot API，不需要 npm。
+需要 Docker Compose 2.23.1 或以上。在仓库根目录执行：
+
+**1. 配置。** 复制模板，打开 `infra/.env`，把 MySQL、Redis 和 RustFS 的占位凭据换成自己的值。已有配置就沿用。
 
 ```bash
-cp infra/.env.example infra/.env   # 编辑后填入自己的本地凭据
+test -f infra/.env || cp infra/.env.example infra/.env
+```
+
+**2. 启动。** 这条命令会启动前端、后端和依赖。
+
+```bash
 docker compose --env-file infra/.env -f infra/compose.yaml --profile app up -d --build --wait
 ```
 
-浏览器打开 <http://localhost:8080>。前端服务直接提供页面和静态文件；`/api/`（包括 SSE）转发给后端，`/vibestream-media/` 转发给 RustFS。请从这个地址进入页面，保持登录、直传和播放同源。仅调试 API 时可直连 <http://localhost:8081/actuator/health>。
+**3. 打开。** 访问 <http://localhost:8080>。注册登录后即可投稿。
 
-也可以分别启动和重建：
+首次启动会自动初始化 MySQL 和 Kafka，后续重启保留已有数据。
+
+## 目录结构
+
+```
+frontend/          原生 HTML/CSS/JS、Nginx 与前端单测
+backend/           Spring Boot API（Java 21）
+database/          schema.sql（当前建表）和 seed.sql（可选演示数据）
+infra/             本地 Compose 和环境变量模板
+```
+
+## 本地开发
+
+需要单独启动或重建某个服务时：
 
 ```bash
 # 只启动前端。后端停着时页面依然能加载，API 暂不可用。
@@ -94,16 +114,7 @@ docker compose --env-file infra/.env -f infra/compose.yaml up -d
 
 后端常规测试：`mvn -f backend/pom.xml verify`，不需要运行中间件。要验证已初始化的本地 MySQL 表结构，导出 `MYSQL_PASSWORD` 后执行 `mvn -f backend/pom.xml -Dtest=DatabaseSchemaIT test`；这项检查只读，默认不在镜像构建时运行。
 
-首次启动会自动初始化 MySQL 和 Kafka；后续重启会保留已有数据。
-
-## 目录结构
-
-```
-frontend/          原生 HTML/CSS/JS、Nginx 与前端单测
-backend/           Spring Boot API（Java 21）
-database/          schema.sql（当前建表）和 seed.sql（可选演示数据）
-infra/             本地 Compose 和环境变量模板
-```
+后端就绪检查：<http://localhost:8081/actuator/health>。
 
 ## 维护说明
 
