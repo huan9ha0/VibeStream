@@ -95,27 +95,6 @@ database/          schema.sql（当前建表）和 seed.sql（可选演示数据
 infra/             本地 Compose 和环境变量模板
 ```
 
-## 本地开发
-
-需要单独启动或重建某个服务时：
-
-```bash
-# 只启动前端。后端停着时页面依然能加载，API 暂不可用。
-docker compose --env-file infra/.env -f infra/compose.yaml up -d --build frontend
-
-# 只启动后端及所需中间件，不启动前端。
-docker compose --env-file infra/.env -f infra/compose.yaml up -d --build backend
-
-# 仅启动中间件（不启用 app profile）
-docker compose --env-file infra/.env -f infra/compose.yaml up -d
-```
-
-改前端后只需重建 `frontend`，不用重打后端 JAR。前端单测：`node --test frontend/tests/*.test.mjs`。
-
-后端常规测试：`mvn -f backend/pom.xml verify`，不需要运行中间件。
-
-后端就绪检查：<http://localhost:8081/actuator/health>。
-
 ## 维护说明
 
 - **MySQL：**只有数据卷为空时，才会自动执行 [`database/schema.sql`](database/schema.sql) 建表。修改脚本后重启，不会改动已有数据库。
