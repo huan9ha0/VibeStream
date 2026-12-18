@@ -14,12 +14,10 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class NotificationController {
     private final NotificationListService lists;
-    private final com.vibestream.notification.service.NotificationEvents events;
 
-    @GetMapping(value = "/events", produces = org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)
-    public ResponseEntity<org.springframework.web.servlet.mvc.method.annotation.SseEmitter> events() {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Accel-Buffering", "no")
-                .body(events.subscribe(StpUtil.getLoginIdAsLong()));
+    @GetMapping("/position")
+    public ResponseEntity<ApiResponse<NotificationListService.Position>> position(HttpServletRequest request) {
+        return response(lists.position(StpUtil.getLoginIdAsLong()), request);
     }
 
     @PostMapping("/open")
@@ -33,9 +31,9 @@ public class NotificationController {
         return response(lists.next(StpUtil.getLoginIdAsLong(), cursor), request);
     }
 
-    private ResponseEntity<ApiResponse<NotificationListService.Page>> response(
-            NotificationListService.Page page, HttpServletRequest request) {
+    private <T> ResponseEntity<ApiResponse<T>> response(
+            T data, HttpServletRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new ApiResponse<>("OK", "成功", page, (String) request.getAttribute("requestId")));
+                .body(new ApiResponse<>("OK", "成功", data, (String) request.getAttribute("requestId")));
     }
 }

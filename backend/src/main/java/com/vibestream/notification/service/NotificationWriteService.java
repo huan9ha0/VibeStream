@@ -50,7 +50,7 @@ public class NotificationWriteService {
                 || notifications.advance(userId, seq) != 1) {
             throw new IllegalStateException("投稿结果通知写入失败");
         }
-        changes.publishEvent(new NotificationEvents.Change(userId, seq, false,
+        changes.publishEvent(new NotificationChange(userId, seq, false,
                 NotificationListService.message(type, errorCode)));
         return new WriteResult(seq, true);
     }

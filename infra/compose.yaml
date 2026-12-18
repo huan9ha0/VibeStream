@@ -246,6 +246,19 @@ services:
       timeout: 5s
       retries: 24
 
+  notification-gateway:
+    profiles: [app]
+    build:
+      context: ../backend
+      dockerfile: notification-gateway/Dockerfile
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      MAX_CONNECTIONS: ${SSE_MAX_CONNECTIONS:-200}
+    depends_on:
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
   frontend:
     profiles: [app]
     build: ../frontend

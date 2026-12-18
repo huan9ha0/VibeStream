@@ -19,6 +19,14 @@ public class NotificationListService {
     private final org.springframework.context.ApplicationEventPublisher changes;
     private static final int PAGE_SIZE = 20;
 
+    public record Position(String userId, String lastSeq, String readSeq) {}
+
+    public Position position(long owner) {
+        var current = notifications.position(owner);
+        return new Position(Long.toString(owner), current == null ? "0" : Long.toString(current.lastSeq()),
+                current == null ? "0" : Long.toString(current.readSeq()));
+    }
+
     public record Page(List<Item> items, String nextCursor, boolean hasMore) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Item(String seq, String type, String message, String taskId, String videoId, Instant createdAt) {}
@@ -28,7 +36,7 @@ public class NotificationListService {
         notifications.ensureState(userId);
         long cutoff = notifications.lockLastSeq(userId);
         notifications.markOpened(userId, cutoff);
-        changes.publishEvent(new NotificationEvents.Change(userId, cutoff, true, null));
+        changes.publishEvent(new NotificationChange(userId, cutoff, true, null));
         return page(userId, cutoff, cutoff);
     }
 

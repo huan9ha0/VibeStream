@@ -10,15 +10,46 @@ export function setupNotifications(request, token, authError) {
   const retry = $('notifications-refresh'), more = $('notifications-more'), status = $('notification-status');
   let owner, stream, cursor, generation = 0, loading = false, toastTimer;
   const seen = new Set();
+  let connectionVersion = 0, retryTimer, stableTimer, backoff = 1000;
 
   function disconnect() {
+    connectionVersion++;
+    clearTimeout(retryTimer);
+    clearTimeout(stableTimer);
     stream?.close();
     stream = null;
+  }
+  function reconnect() {
+    const version = connectionVersion;
+    const delay = backoff * (0.5 + Math.random() / 2);
+    backoff = Math.min(backoff * 2, 30000);
+    retryTimer = setTimeout(async () => {
+      try {
+        const me = await request('/me');
+        if (version !== connectionVersion) return;
+        if (me.id !== owner) return authError({status:401});
+        connect();
+      } catch (err) {
+        if (version !== connectionVersion) return;
+        if (err.status === 401) authError(err);
+        else reconnect();
+      }
+    }, delay);
   }
   function connect() {
     if (!owner || stream) return;
     const source = new EventSource('/api/v1/notifications/events');
     stream = source;
+    source.addEventListener('error', () => {
+      if (source !== stream) return;
+      // 关闭浏览器自动重试，避免和应用退避定时器并行建连。
+      disconnect();
+      reconnect();
+    });
+    source.addEventListener('open', () => {
+      if (source !== stream) return;
+      stableTimer = setTimeout(() => { backoff = 1000; }, 30000);
+    });
     source.addEventListener('badge', event => {
       if (source === stream) dot.hidden = !JSON.parse(event.data).hasUnread;
     });
@@ -38,6 +69,7 @@ export function setupNotifications(request, token, authError) {
     if (owner === id) return;
     generation++;
     disconnect();
+    backoff = 1000;
     owner = id;
     loading = false;
     cursor = null;

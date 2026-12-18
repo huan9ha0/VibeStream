@@ -1,4 +1,4 @@
-import {setupNotifications} from './notifications.js?v=20261128c';
+import {setupNotifications} from './notifications.js?v=20261215a';
 import {setupRelationLists} from './relation-lists.js';
 import {setupFollows} from './follow.js?v=20261128';
 import {setupVideoLikes} from './video-likes.js';

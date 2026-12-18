@@ -40,7 +40,7 @@ Redis 为点赞或取消操作绑定版本号；Kafka 确认接收后，接口�
 Redis Lua 原子累加播放次数（PV）、记录用于估算独立观众数（UV）的 HyperLogLog 数据，并标记待落库记录，后台再批量同步到 MySQL。日榜单独累加，周榜基于最近 7 天的日榜生成。
 
 **5. 通知：事务提交后推送，慢连接有界**  
-通知在数据库事务提交后通过 SSE 推送。每条连接有独立写入线程和有界队列，队列满时断开慢连接；客户端重连时，服务端从数据库恢复未读红点。
+业务实例在数据库事务提交后向 Redis Pub/Sub 发布事件。独立的 Netty 网关通过 SSE 推送红点和临时提示，多个连接共享事件循环。完整通知及已读位置保存在 MySQL。
 
 ## 实测数据
 
@@ -63,7 +63,7 @@ Redis Lua 原子累加播放次数（PV）、记录用于估算独立观众数�
 test -f infra/.env || cp infra/.env.example infra/.env
 ```
 
-**2. 启动。** 这条命令会启动前端、后端和依赖。
+**2. 启动。** 这条命令会启动前端、业务后端、通知网关和依赖。
 
 ```bash
 docker compose --env-file infra/.env -f infra/compose.yaml --profile app up -d --build --wait
@@ -73,11 +73,21 @@ docker compose --env-file infra/.env -f infra/compose.yaml --profile app up -d -
 
 首次启动会自动初始化 MySQL 和 Kafka，后续重启保留已有数据。
 
+## SSE 通知网关
+
+Nginx 只将 `/api/v1/notifications/events` 转给 `notification-gateway:8080`，并关闭响应缓冲。列表和已读操作仍由业务实例处理。
+
+- 业务实例和网关使用同一 Redis 的 `vibestream:notification:v1` 频道。发布失败或队列满时可能丢失临时提示，用户仍能打开通知列表查看完整记录。
+- 网关通过后端 `GET /api/v1/notifications/position` 校验会话，登记连接后再读一次位置防止漏掉并发提交。每 45–60 秒分散复核会话、校准红点。会话被其他页面撤销后，已有流可能持续到下次校验。网关和后端之间应使用可信私网。
+- 网关默认限 200 条连接（可设 `SSE_MAX_CONNECTIONS`），每用户最多 8 条。写入阻塞时合并红点和临时提示，持续不可写或写入超时 10 秒断开。浏览器以随机退避重连。以上均为初始配置，容量需要单独压测。
+
+使用 `mvn -f backend/notification-gateway/pom.xml verify` 验证网关。运行 `mvn -f backend/pom.xml -Dtest=NotificationPublishIT test` 时，需要单独的 MySQL 和无密码、无其他发布者的隔离 Redis，设置 `VIBESTREAM_TEST_MYSQL_URL`、`VIBESTREAM_TEST_MYSQL_USER`、`VIBESTREAM_TEST_MYSQL_PASSWORD`、`VIBESTREAM_TEST_REDIS_HOST` 和 `VIBESTREAM_TEST_REDIS_PORT`。该测试只写连接级临时表，会向上述频道发布测试消息。
+
 ## 目录结构
 
 ```
 frontend/          原生 HTML/CSS/JS、Nginx 与前端单测
-backend/           Spring Boot API（Java 21）
+backend/           Spring Boot API 和独立的 notification-gateway（Java 21）
 database/          schema.sql（当前建表）和 seed.sql（可选演示数据）
 infra/             本地 Compose 和环境变量模板
 ```
